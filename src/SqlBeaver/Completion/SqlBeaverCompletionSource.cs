@@ -84,7 +84,8 @@ namespace SqlBeaver.Completion
         private ActiveConnection _connection;
         private bool _loggedContentType;
         private static bool _loggedFirstItems;
-        private static bool _loggedMetadataWait;
+        private static readonly System.Collections.Generic.HashSet<string> _loggedNullMetadataKeys =
+            new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // Tabelas locais do batch atual; populado em GetCompletionContextAsync antes de BuildItems.
         private IReadOnlyList<LocalTableDef> _pendingLocals;
@@ -137,25 +138,10 @@ namespace SqlBeaver.Completion
                 if (_connection == null)
                     return CompletionStartData.DoesNotParticipateInCompletion;
 
-                // Metadata ainda carregando: NÃO abrir sessão. Abrir uma sessão vazia deixa o popup
-                // preso (o framework só FILTRA a lista, não recalcula) e o IntelliSense parece morto
-                // mesmo depois que a carga termina. TryGet dispara a carga em background; assim que
-                // ela chega, a próxima tecla participa normalmente.
-                if (_cache.TryGet(_connection.Server, _connection.Database,
-                        new MetadataRequest
-                        {
-                            ConnectionString       = _connection.ConnectionString,
-                            AccessToken            = _connection.AccessToken,
-                            ProviderConnectionType = _connection.ProviderConnectionType,
-                        }) == null)
-                {
-                    if (!_loggedMetadataWait)
-                    {
-                        _loggedMetadataWait = true;
-                        Log.Info("[completion] metadata ainda carregando — as sugestões aparecem assim que a carga terminar.");
-                    }
-                    return CompletionStartData.DoesNotParticipateInCompletion;
-                }
+                // NÃO bloquear a participação por metadata aqui: se TryGet estiver em cooldown
+                // (uma carga falhou porque a conexão estava executando um script) o gate matava
+                // o IntelliSense por 30s — inclusive em OUTRA aba. A carga é tratada em
+                // GetCompletionContextAsync (devolve vazio enquanto carrega, sem travar as teclas seguintes).
 
                 var applicableToSpan = new SnapshotSpan(
                     triggerLocation.Snapshot,
@@ -186,7 +172,14 @@ namespace SqlBeaver.Completion
                     connection.Server, connection.Database,
                     new MetadataRequest { ConnectionString = connection.ConnectionString, AccessToken = connection.AccessToken, ProviderConnectionType = connection.ProviderConnectionType });
                 if (metadata == null)
+                {
+                    // DIAGNÓSTICO (uma vez por server|db): revela qual conexão a janela resolveu
+                    // quando ficou sem sugestões — chave para o caso "rodar em uma aba quebra outra".
+                    string key = (connection.Server ?? "?") + "|" + (connection.Database ?? "?");
+                    if (_loggedNullMetadataKeys.Add(key))
+                        Log.Info($"[completion] #{_instanceId} sem metadata para {key} (carregando ou em cooldown) — sem sugestões nesta tecla.");
                     return Task.FromResult(CompletionContext.Empty); // carga disparada em background
+                }
 
                 // Scan local objects (O(64 KB)) para #temp, @tabela, CTEs.
                 _pendingLocals = ScanLocals(triggerLocation);
