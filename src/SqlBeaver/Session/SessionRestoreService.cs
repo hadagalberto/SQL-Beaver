@@ -155,6 +155,10 @@ namespace SqlBeaver.Session
             string activeDocFullName = null;
             try { activeDocFullName = dte.ActiveDocument?.FullName; } catch { }
 
+            // Dedup por CONTEÚDO nesta passada: abas com o mesmo texto (duplicadas por dupla
+            // restauração) entram no índice UMA vez — senão o índice cresce a cada ciclo.
+            var seenHashes = new HashSet<string>(StringComparer.Ordinal);
+
             foreach (Document doc in dte.Documents)
             {
                 try
@@ -178,6 +182,9 @@ namespace SqlBeaver.Session
 
                     string caption = NormalizeCaption(doc.Name);
                     string hash = ComputeShortHash(text);
+
+                    // Já persistimos este conteúdo nesta passada (aba duplicada) → não grava de novo.
+                    if (!seenHashes.Add(hash)) continue;
 
                     // Nome de aba ESTÁVEL por caption (atribuído na 1ª vez e mantido).
                     // O acumulador é puro: devolve "tab-NN.sql"; juntamos com o dir.
@@ -425,6 +432,29 @@ namespace SqlBeaver.Session
                     await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                 }
 
+                // Dedup por CONTEÚDO: coleta os hashes das abas .sql JÁ abertas (o SSMS pode ter
+                // restaurado a sessão por conta própria). Não reabrir o que já está na tela — nem
+                // duplicatas entre as entradas — é o que impede a MULTIPLICAÇÃO das abas a cada ciclo.
+                var openHashes = new HashSet<string>(StringComparer.Ordinal);
+                try
+                {
+                    var dteNow = _dte ?? Package.GetGlobalService(typeof(DTE)) as DTE2;
+                    if (dteNow != null)
+                        foreach (Document d in dteNow.Documents)
+                        {
+                            try
+                            {
+                                if (d.FullName == null || !d.FullName.EndsWith(".sql", StringComparison.OrdinalIgnoreCase)) continue;
+                                var td = d.Object("TextDocument") as TextDocument;
+                                if (td == null) continue;
+                                string t = td.StartPoint.CreateEditPoint().GetText(td.EndPoint);
+                                if (!string.IsNullOrEmpty(t)) openHashes.Add(ComputeShortHash(t));
+                            }
+                            catch { }
+                        }
+                }
+                catch { }
+
                 int restored = 0;
                 foreach (SessionEntry entry in entries)
                 {
@@ -434,6 +464,10 @@ namespace SqlBeaver.Session
                         // (mantém a referência de salvo, não vira query nova).
                         if (!string.IsNullOrEmpty(entry.OriginalPath) && File.Exists(entry.OriginalPath))
                         {
+                            string fh = entry.ContentHash;
+                            if (string.IsNullOrEmpty(fh))
+                            { try { fh = ComputeShortHash(File.ReadAllText(entry.OriginalPath, Encoding.UTF8)); } catch { } }
+                            if (!string.IsNullOrEmpty(fh) && !openHashes.Add(fh)) continue; // já aberto/duplicado
                             Navigation.DefinitionService.OpenExistingFile(entry.OriginalPath);
                             restored++;
                             continue;
@@ -444,6 +478,9 @@ namespace SqlBeaver.Session
 
                         string content = File.ReadAllText(entry.File, Encoding.UTF8);
                         if (string.IsNullOrEmpty(content)) continue;
+
+                        string h = !string.IsNullOrEmpty(entry.ContentHash) ? entry.ContentHash : ComputeShortHash(content);
+                        if (!openHashes.Add(h)) continue; // conteúdo já aberto (SSMS nativo) ou entrada duplicada
 
                         // Rascunho: via ScriptFactory — HERDA a conexão atual (sem novo prompt quando
                         // já há conexão) e o IntelliSense funciona. Abrir desconectado quebrava a
