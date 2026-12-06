@@ -41,9 +41,6 @@ namespace SqlBeaver.Environments
         // dump dos tipos descendentes da 1ª aba (profundidade ≤ 6) — revela qual elemento é o
         // fundo real da aba a pintar neste build do SSMS.
         private static bool _loggedDiag;
-        // Diagnóstico: loga UMA vez quando o alvo de pintura caiu para a própria aba (nenhum
-        // SimpleCurvedBorder/TopCurvedBorder/Border/Grid descendente bateu) — pintura pode não surtir efeito.
-        private static bool _loggedTargetFallback;
         // Diagnóstico: loga UMA vez, na primeira execução de ReapplyAll, o estado da raiz WPF
         // (Application.Current / MainWindow / nº de janelas). Revela quando a varredura sequer
         // começa porque não há janela raiz acessível neste host do SSMS.

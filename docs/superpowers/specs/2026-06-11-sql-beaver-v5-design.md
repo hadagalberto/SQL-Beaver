@@ -1,5 +1,9 @@
 # SQL Beaver v5 — Paridade SQL Prompt: Execução, Escopo Local, Assistentes, QuickInfo, Refatoração II, Estilos, Lint II e UI (Design)
 
+> Registro hist?rico do desenho desta vers?o. Consulte o
+> [README atual](../../../README.md) para uso e o
+> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+
 **Data:** 2026-06-11
 **Base:** v1–v4 entregues (1.1.0) na branch `feature/v1-autocomplete`. 485 testes.
 **Origem:** gap analysis contra o SQL Prompt v11.3 (Redgate, 2026) aprovada pelo usuário — "todas essas

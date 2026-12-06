@@ -44,6 +44,29 @@ namespace SqlBeaver.Tests
             Assert.Equal("N'abc'", SqlLiteralFormatter.Format("abc", typeof(int)));
         }
 
+        // T-SQL accepts scientific notation for float and real. These powers of ten are
+        // nonzero in both double/float as indicated by the column type, but too small for decimal.
+        // https://learn.microsoft.com/en-us/sql/t-sql/data-types/constants-transact-sql
+        [Theory]
+        [InlineData("1E-50", typeof(double), 1e-50)]
+        [InlineData("-2E-35", typeof(float), -2e-35)]
+        public void ScientificNotation_BelowDecimalRange_PreservesValue(string display, Type type, double expected)
+        {
+            string literal = SqlLiteralFormatter.Format(display, type);
+            double parsed = double.Parse(literal, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(expected, parsed);
+        }
+
+        [Theory]
+        [InlineData("NaN", "N'NaN'")]
+        [InlineData("Infinity", "N'Infinity'")]
+        [InlineData("-Infinity", "N'-Infinity'")]
+        public void NonFiniteValues_FallBackToQuotedText(string display, string expected)
+        {
+            // NaN and infinity have no SQL Server numeric literal. Preserve the display text.
+            Assert.Equal(expected, SqlLiteralFormatter.Format(display, typeof(double)));
+        }
+
         [Theory]
         [InlineData("True", "1")]
         [InlineData("False", "0")]
@@ -85,5 +108,14 @@ namespace SqlBeaver.Tests
         {
             Assert.Equal("0x1A2B", SqlLiteralFormatter.Format("0x1A2B", typeof(byte[])));
         }
+
+        // Binary constants admit only ASCII hexadecimal digits after 0x.
+        // https://learn.microsoft.com/sql/t-sql/data-types/constants-transact-sql#binary-constants
+        [Theory]
+        [InlineData("0x", "0x")]
+        [InlineData("0x12; marker", "N'0x12; marker'")]
+        [InlineData("0x12'Z", "N'0x12''Z'")]
+        public void BinaryTypeDoesNotMakeNonHexTextExecutable(string display, string expected)
+            => Assert.Equal(expected, SqlLiteralFormatter.Format(display, typeof(byte[])));
     }
 }

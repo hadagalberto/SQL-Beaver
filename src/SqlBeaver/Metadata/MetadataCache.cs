@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -23,6 +24,7 @@ namespace SqlBeaver.Metadata
             public Task LastLoad;   // referência para a task mais recente de LoadIntoEntryAsync
             public DateTime LoadStartedUtc;
             public int LoadGeneration;
+            public int AppliedLoadGeneration;
         }
 
         private static readonly TimeSpan DefaultPendingLoadTimeout = TimeSpan.FromMinutes(2);
@@ -116,10 +118,14 @@ namespace SqlBeaver.Metadata
 
                 lock (entry)
                 {
-                    // Dado novo é sempre aplicado, mesmo vindo de carga abandonada pelo
-                    // watchdog — mas só a geração corrente pode limpar o estado de controle.
-                    entry.Metadata = metadata;
-                    entry.LoadedUtc = _utcNow();
+                    // Uma carga abandonada ainda pode fornecer dados até que uma geração
+                    // mais recente tenha publicado seu resultado.
+                    if (generation > entry.AppliedLoadGeneration)
+                    {
+                        entry.Metadata = metadata;
+                        entry.LoadedUtc = _utcNow();
+                        entry.AppliedLoadGeneration = generation;
+                    }
                     if (entry.LoadGeneration == generation)
                     {
                         entry.LastFailureUtc = default(DateTime);
@@ -164,21 +170,8 @@ namespace SqlBeaver.Metadata
         /// órfão — inofensivo por design.</summary>
         public void InvalidateAll() => _entries.Clear();
 
-        internal Task GetPendingLoadForTestAsync(string server, string database)
-        {
-            if (_entries.TryGetValue(Key(server, database), out Entry entry))
-            {
-                lock (entry)
-                {
-                    return entry.PendingLoad ?? Task.CompletedTask;
-                }
-            }
-            return Task.CompletedTask;
-        }
-
-        /// <summary>Retorna a task mais recente de LoadIntoEntryAsync (inclusive órfãos já
-        /// abandonados pelo watchdog). Usado apenas em testes de concorrência que precisam
-        /// aguardar a conclusão de uma carga cuja task não é mais acessível via PendingLoad.</summary>
+        /// <summary>Permite aos testes aguardar a carga inteira, inclusive notificações de
+        /// falha e cargas já abandonadas pelo watchdog.</summary>
         internal Task GetLastLoadForTestAsync(string server, string database)
         {
             if (_entries.TryGetValue(Key(server, database), out Entry entry))
@@ -191,6 +184,7 @@ namespace SqlBeaver.Metadata
             return Task.CompletedTask;
         }
 
-        private static string Key(string server, string database) => server + "|" + database;
+        private static string Key(string server, string database)
+            => (server?.Length ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + server + database;
     }
 }

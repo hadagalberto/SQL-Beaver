@@ -165,9 +165,7 @@ namespace SqlBeaver.Session
             string content = "";
             try
             {
-                string path = Path.Combine(SessionDir, file);
-                if (File.Exists(path))
-                    content = File.ReadAllText(path, System.Text.Encoding.UTF8);
+                content = SessionFile.Read(SessionDir, file) ?? "";
             }
             catch (Exception ex)
             {

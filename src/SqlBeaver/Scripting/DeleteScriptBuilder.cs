@@ -18,27 +18,8 @@ namespace SqlBeaver.Scripting
             if (data.Rows.Count == 0)
                 return string.Empty;
 
-            bool hasPk = pkColumns != null && pkColumns.Count > 0;
-
-            // Identify PK column indexes (case-insensitive)
-            var pkIndexes = new List<int>();
-            if (hasPk)
-            {
-                for (int c = 0; c < data.Columns.Count; c++)
-                {
-                    foreach (string pk in pkColumns)
-                    {
-                        if (string.Equals(data.Columns[c].Name, pk, StringComparison.OrdinalIgnoreCase))
-                        {
-                            pkIndexes.Add(c);
-                            break;
-                        }
-                    }
-                }
-                // PK known but none of its columns exist in this grid projection → treat as unresolved
-                if (pkIndexes.Count == 0)
-                    hasPk = false;
-            }
+            IReadOnlyList<int> pkIndexes = data.ResolvePrimaryKey(pkColumns);
+            bool hasPk = pkIndexes.Count > 0;
 
             var sb = new StringBuilder();
 

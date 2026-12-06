@@ -149,6 +149,7 @@ namespace SqlBeaver.Session
 
             string dir = LastSessionDir;
             Directory.CreateDirectory(dir);
+            var suppressPrompts = new List<Action>();
 
             // Conexão: somente para o documento ativo
             ActiveConnection activeConn = ConnectionService.GetActiveConnection();
@@ -196,13 +197,7 @@ namespace SqlBeaver.Session
                     bool isScratch = PromptSuppressionRule.IsScratchPath(fullName, fileExists, Path.GetTempPath());
                     string originalPath = (fileExists && !isScratch) ? fullName : null;
 
-                    string tabName = _accumulator.Upsert(
-                        caption,
-                        hash,
-                        isActive ? activeConn?.Server : null,
-                        isActive ? activeConn?.Database : null,
-                        DateTime.Now.ToString("o"),
-                        originalPath);
+                    string tabName = _accumulator.GetTabName(caption);
                     string tabPath = Path.Combine(dir, tabName);
 
                     // Escrita verificada — NUNCA suprimir o prompt sem o conteúdo
@@ -220,10 +215,8 @@ namespace SqlBeaver.Session
                     {
                         try
                         {
-                            File.WriteAllText(tabPath, text, Encoding.UTF8);
-                            var info = new FileInfo(tabPath);
-                            snapshotWritten = info.Exists
-                                && info.Length >= Encoding.UTF8.GetByteCount(text);
+                            SessionFile.WriteAtomically(tabPath, text);
+                            snapshotWritten = true;
                         }
                         catch (Exception writeEx)
                         {
@@ -244,6 +237,10 @@ namespace SqlBeaver.Session
                         }
                     }
 
+                    if (!snapshotWritten) continue;
+                    _accumulator.Upsert(caption, hash, isActive ? activeConn?.Server : null,
+                        isActive ? activeConn?.Database : null, DateTime.Now.ToString("o"), originalPath);
+
                     // Supressão do prompt: só janelas RASCUNHO (sem arquivo real
                     // no disco OU arquivo na pasta temp — o SSMS 22 cria um .sql
                     // temporário para cada query nova), e só com o snapshot verificado.
@@ -255,11 +252,18 @@ namespace SqlBeaver.Session
 
                     if (PromptSuppressionRule.ShouldMarkSaved(savedFlag, isScratch, snapshotWritten))
                     {
-                        try { doc.Saved = true; }
-                        catch (Exception markEx)
+                        suppressPrompts.Add(() =>
                         {
-                            Log.Error($"SessionRestoreService: falha ao marcar Saved ({doc.Name})", markEx);
-                        }
+                            try
+                            {
+                                ThreadHelper.ThrowIfNotOnUIThread();
+                                doc.Saved = true;
+                            }
+                            catch (Exception markEx)
+                            {
+                                Log.Error($"SessionRestoreService: falha ao marcar Saved ({caption})", markEx);
+                            }
+                        });
                     }
                 }
                 catch { /* per-document: nunca propagar */ }
@@ -267,7 +271,7 @@ namespace SqlBeaver.Session
 
             // Índice = espelho do conjunto ACUMULADO. Conjunto vazio → não sobrescrever
             // (guarda contra o teardown; preserva a sessão a ser restaurada).
-            WriteIndexFromAccumulator(dir);
+            PromptSuppressionRule.PublishBeforeSuppressing(() => WriteIndexFromAccumulator(dir), suppressPrompts);
         }
 
         /// <summary>
@@ -295,17 +299,7 @@ namespace SqlBeaver.Session
                 });
             }
 
-            string json = SessionIndex.Serialize(entries);
-            string tmp  = IndexPath + ".tmp";
-            File.WriteAllText(tmp, json, Encoding.UTF8);
-            try
-            {
-                File.Replace(tmp, IndexPath, null);
-            }
-            catch (FileNotFoundException)
-            {
-                File.Move(tmp, IndexPath);
-            }
+            SessionFile.WriteAtomically(IndexPath, SessionIndex.Serialize(entries));
         }
 
         // ---------------------------------------------------------------
@@ -473,10 +467,7 @@ namespace SqlBeaver.Session
                             continue;
                         }
 
-                        if (string.IsNullOrEmpty(entry.File) || !File.Exists(entry.File))
-                            continue;
-
-                        string content = File.ReadAllText(entry.File, Encoding.UTF8);
+                        string content = SessionFile.Read(LastSessionDir, entry.File, allowLegacyAbsolutePath: true);
                         if (string.IsNullOrEmpty(content)) continue;
 
                         string h = !string.IsNullOrEmpty(entry.ContentHash) ? entry.ContentHash : ComputeShortHash(content);

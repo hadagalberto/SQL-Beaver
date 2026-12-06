@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using SqlBeaver.Environments;
 using Xunit;
@@ -25,6 +26,33 @@ namespace SqlBeaver.Tests
         [InlineData("server",      null,        false)]  // null pattern → false
         public void WildcardMatcher_IsMatch(string value, string pattern, bool expected)
             => Assert.Equal(expected, WildcardMatcher.IsMatch(value, pattern));
+
+        [Fact]
+        public void EnvironmentConfirmationDoesNotDependOnDesktopCulture()
+        {
+            var original = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+                var rule = new EnvironmentRule { Name = "Protected", Servers = new[] { "*PRIMARY" }, ConfirmExecute = true };
+                // An ASCII server name cannot lose its confirmation rule under Turkish casing.
+                Assert.Same(rule, EnvironmentClassifier.Match(new[] { rule }, "db-primary", "app"));
+                Assert.Null(EnvironmentClassifier.Match(new[] { rule }, "db-primary\n", "app"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = original;
+            }
+        }
+
+        [Fact]
+        public void RepeatedStarsMatchLiteralSuffixWithoutTreatingItAsRegex()
+        {
+            // A trailing bracket must be literal and the entire suffix must match.
+            string pattern = string.Concat(Enumerable.Repeat("*a", 8)) + "*[z]";
+            Assert.True(WildcardMatcher.IsMatch(new string('a', 17) + "[Z]", pattern));
+            Assert.False(WildcardMatcher.IsMatch(new string('a', 17) + "z", pattern));
+        }
 
         // ── EnvironmentClassifier.Load ───────────────────────────────────────
 

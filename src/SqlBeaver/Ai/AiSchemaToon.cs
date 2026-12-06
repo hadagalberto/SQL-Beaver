@@ -17,6 +17,15 @@ namespace SqlBeaver.Ai
         private const int MaxTables = 20000;
         private const int MaxColumns = 100000;
 
+        internal static string EncodeForStatement(AiSchemaScope level, DbMetadata metadata, string sql, int caret)
+        {
+            if (metadata == null || level == AiSchemaScope.None)
+                return string.Empty;
+            if (level == AiSchemaScope.All)
+                return EncodeFull(metadata);
+            return EncodeSubset(StatementScopeAnalyzer.GetTablesInScope(sql, caret), metadata);
+        }
+
         /// <summary>Schema COMPLETO (todas as tabelas + colunas) em TOON.</summary>
         public static string EncodeFull(DbMetadata metadata)
         {
