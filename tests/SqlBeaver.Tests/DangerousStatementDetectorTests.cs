@@ -44,6 +44,29 @@ namespace SqlBeaver.Tests
             Assert.Single(result);
         }
 
+        // SQL Server delimited identifiers escape a right bracket as ]], and @ introduces a variable.
+        // https://learn.microsoft.com/en-us/sql/relational-databases/databases/database-identifiers
+        [Theory]
+        [InlineData("DECLARE @Where int = 1;\nUPDATE dbo.Items SET Quantity = @Where;")]
+        [InlineData("DECLARE @Delete int = 1;\nUPDATE dbo.Items SET Quantity = @Delete;")]
+        [InlineData("DECLARE @Go int = 1;\nUPDATE dbo.Items SET Quantity = @Go;")]
+        [InlineData("-- synthetic table with a delimited name\nUPDATE dbo.[Items]] WHERE marker] SET Quantity = 1;")]
+        public void KeywordInsideIdentifier_DoesNotMaskUnfilteredUpdate(string sql)
+        {
+            var warning = Assert.Single(DangerousStatementDetector.Find(sql));
+            Assert.Equal("UPDATE", warning.Keyword);
+            Assert.Equal(2, warning.Line);
+        }
+
+        [Theory]
+        [InlineData("DECLARE @Go int = 1; UPDATE dbo.Items SET Quantity = @Go WHERE Id = 2;")]
+        [InlineData("SELECT [Items]] DELETE marker] FROM dbo.Items;")]
+        [InlineData("CREATE TABLE #Delete (Id int); SELECT Id FROM #Delete;")]
+        public void KeywordInsideIdentifier_DoesNotCreateFalseWarning(string sql)
+        {
+            Assert.Empty(DangerousStatementDetector.Find(sql));
+        }
+
         [Fact]
         public void MultipleStatements_EachEvaluatedSeparately()
         {

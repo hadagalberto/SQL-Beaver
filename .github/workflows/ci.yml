@@ -2,37 +2,52 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: ['**']
   pull_request:
-    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
 
 jobs:
   build-test:
-    runs-on: windows-2022
+    runs-on: windows-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
 
       - name: Setup MSBuild
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
+        with:
+          msbuild-architecture: x64
 
       - name: Restore
         run: dotnet restore SqlBeaver.slnx
 
-      # Gate pelo RESULTADO dos testes, não pelo encerramento do processo: o testhost
-      # net48 às vezes demora a sair por causa de cargas em background (corrida de
-      # teardown), o que faria o blame matar com exit 1 mesmo com todos os testes verdes.
-      # blame-hang ainda barra hang REAL (teste infinito não imprime o resumo de aprovação).
+      - name: Build e análise estática
+        run: dotnet build SqlBeaver.slnx --configuration Release --no-restore --nologo -warnaserror
+
       - name: Test (xUnit, net48)
-        shell: pwsh
-        run: |
-          dotnet test SqlBeaver.slnx --configuration Release --nologo --blame-hang-timeout 120s --blame-hang-dump-type none 2>&1 | Tee-Object -Variable log
-          $text = ($log | Out-String)
-          if ($text -match 'Failed:\s+0,\s+Passed:\s+[1-9]\d*') {
-            Write-Host 'Todos os testes passaram; encerramento lento do testhost ignorado.'
-            exit 0
-          }
-          Write-Host 'Falha de teste, hang real ou nenhum resumo de aprovacao encontrado.'
-          exit 1
+        run: >-
+          dotnet test SqlBeaver.slnx --configuration Release --no-build --no-restore --nologo
+          --blame-hang-timeout 60s --blame-hang-dump-type none
+          -- RunConfiguration.TreatNoTestsAsError=true
 
       # VSCT/VSIX só compilam no MSBuild completo (gate IsFullMsBuild).
       - name: Build VSIX (MSBuild completo)
@@ -42,7 +57,7 @@ jobs:
         run: msbuild installer/SqlBeaver.Installer/SqlBeaver.Installer.csproj /p:Configuration=Release /restore /v:m
 
       - name: Upload artefatos
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SqlBeaver-build
           path: |

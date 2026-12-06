@@ -60,7 +60,13 @@ namespace SqlBeaver.Analysis
                 }
                 if (inString) { if (c == '\'') inString = false; i++; continue; }
                 if (inQuotedIdent) { if (c == '"') inQuotedIdent = false; i++; continue; }
-                if (inBracket) { if (c == ']') inBracket = false; i++; continue; }
+                if (inBracket)
+                {
+                    if (c == ']' && i + 1 < sql.Length && sql[i + 1] == ']') { i += 2; continue; }
+                    if (c == ']') inBracket = false;
+                    i++;
+                    continue;
+                }
 
                 if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-') { inLineComment = true; i += 2; continue; }
                 if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*') { blockCommentDepth = 1; i += 2; continue; }
@@ -78,10 +84,11 @@ namespace SqlBeaver.Analysis
                     continue;
                 }
 
-                if (char.IsLetter(c) || c == '_')
+                if (char.IsLetter(c) || c == '_' || c == '@' || c == '#')
                 {
-                    int start = i;
-                    while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] == '_'))
+                    int start = i++;
+                    while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) ||
+                           sql[i] == '_' || sql[i] == '@' || sql[i] == '#' || sql[i] == '$'))
                         i++;
                     string word = sql.Substring(start, i - start);
 

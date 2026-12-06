@@ -321,7 +321,23 @@ e via `deploy.ps1`) — rode `.\uninstall.ps1` e reinstale uma vez só.
 
 ## Desenvolvimento
 
-- Testes: `dotnet test SqlBeaver.slnx`
+### Testes
+
+Em Windows x64, instale o SDK .NET 10 e o runtime do .NET Framework 4.8
+(ou 4.8.1). Na raiz do repositório, execute:
+
+```powershell
+dotnet restore SqlBeaver.slnx
+dotnet build SqlBeaver.slnx -c Release --no-restore -warnaserror
+dotnet test SqlBeaver.slnx -c Release --no-build --no-restore
+```
+
+O build executa os analisadores estáticos do projeto. A suíte xUnit roda sem
+SSMS, SQL Server, chaves de API ou acesso à rede após o restore do NuGet.
+Consulte o [mapa da arquitetura](docs/ARCHITECTURE.md).
+
+### Build e depuração no SSMS
+
 - Build do VSIX (requer Visual Studio; o `dotnet build` não empacota VSIX):
   ```powershell
   $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1

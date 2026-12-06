@@ -27,8 +27,9 @@ namespace SqlBeaver.Tests
             {
                 Interlocked.Increment(ref CallCount);
                 LastRequest = request;
+                Task<DbMetadata> load = Handler();
                 LoadInvoked.Release();
-                return Handler();
+                return load;
             }
         }
 
@@ -52,7 +53,7 @@ namespace SqlBeaver.Tests
             Assert.Null(cache.TryGet("srv", "db", Req())); // segunda tecla: ainda carregando
 
             pending.SetResult(SampleMetadata());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
 
             Assert.Equal(1, source.CallCount); // duas teclas, uma única carga
         }
@@ -64,7 +65,7 @@ namespace SqlBeaver.Tests
             var cache = new MetadataCache(source, Ttl, Cooldown, () => DateTime.UtcNow);
 
             cache.TryGet("srv", "db", Req());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
 
             var metadata = cache.TryGet("srv", "db", Req());
             Assert.NotNull(metadata);
@@ -79,7 +80,7 @@ namespace SqlBeaver.Tests
             var cache = new MetadataCache(source, Ttl, Cooldown, () => DateTime.UtcNow);
 
             cache.TryGet("SRV", "DB", Req());
-            await cache.GetPendingLoadForTestAsync("SRV", "DB");
+            await cache.GetLastLoadForTestAsync("SRV", "DB");
 
             Assert.NotNull(cache.TryGet("srv", "db", Req()));
             Assert.Equal(1, source.CallCount);
@@ -93,7 +94,7 @@ namespace SqlBeaver.Tests
             var cache = new MetadataCache(source, Ttl, Cooldown, () => now);
 
             cache.TryGet("srv", "db", Req());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             var first = cache.TryGet("srv", "db", Req());
             Assert.NotNull(first);
 
@@ -106,7 +107,7 @@ namespace SqlBeaver.Tests
 
             var replacement = SampleMetadata();
             refreshPending.SetResult(replacement);
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
 
             Assert.Same(replacement, cache.TryGet("srv", "db", Req()));
             Assert.Equal(2, source.CallCount);
@@ -123,18 +124,18 @@ namespace SqlBeaver.Tests
             cache.LoadFailed += ex => observed = ex;
 
             cache.TryGet("srv", "db", Req());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.Equal(1, source.CallCount);
             Assert.IsType<InvalidOperationException>(observed);
 
             now = now.AddSeconds(10); // dentro do cooldown
             Assert.Null(cache.TryGet("srv", "db", Req()));
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.Equal(1, source.CallCount); // não martelou o servidor
 
             now = now.AddSeconds(30); // cooldown vencido
             Assert.Null(cache.TryGet("srv", "db", Req()));
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.Equal(2, source.CallCount); // nova tentativa
         }
 
@@ -151,6 +152,8 @@ namespace SqlBeaver.Tests
             cache.LoadFailed += ex => observed = ex;
 
             Assert.Null(cache.TryGet("srv", "db", Req())); // dispara carga que nunca completa
+            Task abandoned = cache.GetLastLoadForTestAsync("srv", "db");
+            Assert.True(await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)));
 
             now = now.AddMinutes(3); // estoura o watchdog
             Assert.Null(cache.TryGet("srv", "db", Req())); // abandona e entra em cooldown
@@ -162,9 +165,11 @@ namespace SqlBeaver.Tests
             source.Handler = () => retry.Task;
             Assert.Null(cache.TryGet("srv", "db", Req())); // nova tentativa disparada
             retry.SetResult(SampleMetadata());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.NotNull(cache.TryGet("srv", "db", Req()));
             Assert.Equal(2, source.CallCount);
+            never.SetResult(SampleMetadata());
+            await abandoned;
         }
 
         [Fact]
@@ -174,7 +179,7 @@ namespace SqlBeaver.Tests
             var cache = new MetadataCache(source, Ttl, Cooldown, () => DateTime.UtcNow);
 
             cache.TryGet("srv", "db", Req("token-123"));
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
 
             Assert.Equal("token-123", source.LastRequest.AccessToken);
             Assert.Equal("cs", source.LastRequest.ConnectionString);
@@ -188,7 +193,7 @@ namespace SqlBeaver.Tests
             var cache = new MetadataCache(source, Ttl, Cooldown, () => DateTime.UtcNow);
 
             cache.TryGet("srv", "db", Req());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.NotNull(cache.TryGet("srv", "db", Req()));
             Assert.Equal(1, source.CallCount);
 
@@ -201,7 +206,7 @@ namespace SqlBeaver.Tests
 
             Assert.Null(cache.TryGet("srv", "db", Req())); // frio de novo: recarga disparada
             reload.SetResult(SampleMetadata());
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.Equal(2, source.CallCount);
             Assert.NotNull(cache.TryGet("srv", "db", Req()));
         }
@@ -217,6 +222,7 @@ namespace SqlBeaver.Tests
                 pendingLoadTimeout: TimeSpan.FromMinutes(2));
 
             Assert.Null(cache.TryGet("srv", "db", Req())); // carga 1 (vai pendurar)
+            Assert.True(await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)));
 
             now = now.AddMinutes(3); // watchdog abandona a carga 1
             Assert.Null(cache.TryGet("srv", "db", Req()));
@@ -229,10 +235,7 @@ namespace SqlBeaver.Tests
             var secondLoad = new TaskCompletionSource<DbMetadata>();
             source.Handler = () => secondLoad.Task;
             Assert.Null(cache.TryGet("srv", "db", Req()));
-            // Aguarda deterministicamente que o Task.Run interno tenha executado LoadAsync
-            // para a carga 2 (e incrementado CallCount). Consome 2 tokens: um de cada carga.
-            await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)); // token da carga 1
-            await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)); // token da carga 2
+            Assert.True(await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)));
             Assert.Equal(2, source.CallCount);
 
             // a carga 1 (órfã) completa AGORA, com a carga 2 ainda em voo
@@ -247,7 +250,7 @@ namespace SqlBeaver.Tests
             // ...mas o PendingLoad da carga 2 NÃO foi limpo: completá-la ainda entrega o dado dela
             var replacement = SampleMetadata();
             secondLoad.SetResult(replacement);
-            await cache.GetPendingLoadForTestAsync("srv", "db");
+            await cache.GetLastLoadForTestAsync("srv", "db");
             Assert.Same(replacement, cache.TryGet("srv", "db", Req()));
             Assert.Equal(2, source.CallCount); // nenhuma carga extra disparada no meio
         }
@@ -260,8 +263,8 @@ namespace SqlBeaver.Tests
 
             cache.TryGet("srv1", "db", Req());
             cache.TryGet("srv2", "db", Req());
-            await cache.GetPendingLoadForTestAsync("srv1", "db");
-            await cache.GetPendingLoadForTestAsync("srv2", "db");
+            await cache.GetLastLoadForTestAsync("srv1", "db");
+            await cache.GetLastLoadForTestAsync("srv2", "db");
 
             cache.InvalidateAll();
 
@@ -279,8 +282,43 @@ namespace SqlBeaver.Tests
             // Completa as cargas pendentes e as drena: um TCS deixado pendente mantém
             // tasks de background vivas e impede o testhost de encerrar (trava o CI).
             blocked.TrySetResult(SampleMetadata());
-            await cache.GetPendingLoadForTestAsync("srv1", "db");
-            await cache.GetPendingLoadForTestAsync("srv2", "db");
+            await cache.GetLastLoadForTestAsync("srv1", "db");
+            await cache.GetLastLoadForTestAsync("srv2", "db");
+        }
+
+        [Fact]
+        public async Task OrphanedLoad_CompletingAfterRetry_DoesNotReplaceNewerMetadata()
+        {
+            var now = new DateTime(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);
+            var firstLoad = new TaskCompletionSource<DbMetadata>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var source = new FakeSource { Handler = () => firstLoad.Task };
+            var cache = new MetadataCache(source, Ttl, Cooldown, () => now, pendingLoadTimeout: Ttl);
+            Assert.Null(cache.TryGet("srv", "db", Req()));
+            Task orphanLoadTask = cache.GetLastLoadForTestAsync("srv", "db");
+            try
+            {
+                Assert.True(await source.LoadInvoked.WaitAsync(TimeSpan.FromSeconds(5)));
+                now += Ttl;
+                Assert.Null(cache.TryGet("srv", "db", Req()));
+
+                now += Cooldown;
+                var newer = new DbMetadata(new[] { "current" }, new[] { new TableEntry("current", "Items") });
+                source.Handler = () => Task.FromResult(newer);
+                cache.TryGet("srv", "db", Req());
+                await cache.GetLastLoadForTestAsync("srv", "db");
+
+                // The earlier request can carry an older schema even if the response is last.
+                // The already successful retry is the newer observation for this key.
+                firstLoad.SetResult(SampleMetadata());
+                await orphanLoadTask;
+                Assert.Same(newer, cache.TryGet("srv", "db", Req()));
+                Assert.Equal(2, source.CallCount);
+            }
+            finally
+            {
+                firstLoad.TrySetResult(SampleMetadata());
+                await orphanLoadTask;
+            }
         }
     }
 }
