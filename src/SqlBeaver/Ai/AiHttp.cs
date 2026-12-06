@@ -33,11 +33,20 @@ namespace SqlBeaver.Ai
         {
             switch (code)
             {
+                case 400:
+                    return "o provedor rejeitou a solicitação (HTTP 400). Confira o modelo nas configurações de IA.";
                 case 401:
                 case 403:
                     return "chave de API inválida ou sem permissão";
+                case 404:
+                    return "recurso de IA não encontrado (HTTP 404). Confira se o modelo está disponível no provedor escolhido.";
                 case 429:
                     return "limite de uso atingido — tente mais tarde";
+                case 500:
+                case 502:
+                case 503:
+                case 504:
+                    return $"o provedor de IA está com problemas (HTTP {code}). Tente novamente mais tarde.";
                 default:
                     return $"erro da IA (status {code})";
             }

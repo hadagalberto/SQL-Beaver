@@ -1,5 +1,9 @@
 # SQL Beaver v4 — Geração de código, Lint, Completion profundo e Conforto (Design)
 
+> Registro hist?rico do desenho desta vers?o. Consulte o
+> [README atual](../../../README.md) para uso e o
+> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+
 **Data:** 2026-06-11
 **Base:** v1+v2+v3 entregues (1.0.0) na branch `feature/v1-autocomplete`. 377 testes.
 **Modo:** execução autônoma por categoria (1 commit cada), revisão entre categorias, pendências no final

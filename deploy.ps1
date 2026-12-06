@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  Instala/atualiza o SQL Beaver no SSMS (qualquer versão/instância/caminho).
+  Instala/atualiza o SQL Beaver no SSMS 22+.
   Descobre tudo em tempo de execução — não depende de hash de instância nem de caminho fixo.
 
   -Install : instala o dist\SqlBeaver.vsix via VSIXInstaller (primeira vez).
@@ -10,9 +10,14 @@
 param([switch]$Install)
 
 $ErrorActionPreference = "Stop"
+trap {
+    [Console]::Error.WriteLine("[erro] SQL Beaver: $($_.Exception.Message)")
+    exit 1
+}
+if ($args.Count -gt 0) { throw "Argumento desconhecido. Uso: .\deploy.ps1 [-Install]" }
 
 function Invoke-SqlBeaverVsixInstaller($Executable, $Package) {
-    $installation = Start-Process -FilePath $Executable -ArgumentList ('"' + $Package + '"') -PassThru
+    $installation = Start-Process -FilePath $Executable -ArgumentList ('"' + $Package + '"') -PassThru -WindowStyle Hidden
     try {
         if (-not $installation.WaitForExit(600000)) {
             $installation.Kill()
@@ -145,12 +150,17 @@ foreach ($id in $ideDirs) {
         if (-not $merge.WaitForExit(120000)) {
             $merge.Kill()
             Write-Warning "Merge demorou demais em $id; a 1ª abertura do SSMS fará o merge."
-        } else {
+        } elseif ($merge.ExitCode -eq 0) {
             Write-Host "Configuração mesclada ($id)."
+        } else {
+            Write-Warning "O SSMS retornou código $($merge.ExitCode) em $id; a 1ª abertura do SSMS fará o merge."
         }
     } catch {
         Write-Warning "Não foi possível pré-mesclar em $id ($($_.Exception.Message))."
+    } finally {
+        if ($merge) { $merge.Dispose(); $merge = $null }
     }
 }
 
 Write-Host "Pronto. Abra o SSMS (a primeira abertura será mais lenta - reconstrução do cache MEF)."
+exit 0

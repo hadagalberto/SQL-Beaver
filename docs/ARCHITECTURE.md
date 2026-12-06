@@ -28,12 +28,13 @@ refatoração, geração de scripts, proteção de execução e recuperação de
 
 ## Build e execução
 
-[`SqlBeaver.slnx`](../SqlBeaver.slnx) reúne a extensão e os testes xUnit, ambos
-com destino ao .NET Framework 4.8. `dotnet build` compila a DLL e executa os
-analisadores estáticos. O MSBuild completo do Visual Studio também compila o
-VSCT e grava `dist\SqlBeaver.vsix`. O projeto do instalador gera
-`SqlBeaver-Setup.exe` em um build separado.
+[`SqlBeaver.slnx`](../SqlBeaver.slnx) lista a extensão e os testes xUnit, ambos
+com destino ao .NET Framework 4.8. Os testes também referenciam o instalador.
+`dotnet build` compila a DLL e executa os analisadores estáticos. O MSBuild
+completo também compila o VSCT e grava `dist\SqlBeaver.vsix`. O build Release
+do projeto do instalador gera o `SqlBeaver-Setup.exe` para distribuição.
 
 Para executar a extensão, instale o VSIX no SSMS e abra uma janela de consulta.
 Os testes exercitam a lógica fora do host, com metadados falsos e respostas
-sintéticas dos provedores. Veja os comandos no [README](../README.md#desenvolvimento).
+sintéticas dos provedores. Veja os comandos no [guia de contribuição](../CONTRIBUTING.md).
+Os registros em `superpowers/` descrevem decisões das primeiras versões.

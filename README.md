@@ -38,10 +38,10 @@ própria janela de query.
   sugestões de FK existentes.
 - As sugestões também incluem os snippets cadastrados (ver abaixo).
 - Silencioso dentro de strings e comentários.
-- Cache de metadata por servidor+database (TTL 10 min); nunca bloqueia a
-  digitação. Refresh manual disponível via clique direito no editor.
-- Suporte a Microsoft Entra MFA: clona o provider da conexão viva; o MSAL do
-  processo autentica em silêncio.
+- Cache de metadados por servidor e banco (TTL de 10 minutos), carregado em
+  segundo plano. Use **SQL Beaver: Refresh metadata cache** no menu de contexto para recarregar.
+- Para conexões Microsoft Entra MFA, tenta reaproveitar a autenticação da conexão
+  ativa do SSMS.
 
 ### Ambientes
 
@@ -57,7 +57,10 @@ própria janela de query.
   e ColorDialog integrado. As alterações são salvas e aplicadas imediatamente, sem reiniciar o SSMS.
 - O arquivo de configuração fica em `%LOCALAPPDATA%\SqlBeaver\environments.json` e pode ser editado
   diretamente se preferir; basta reabrir o editor visual para recarregar.
-- Cada regra tem: nome, cor `#RRGGBB`, globs de servidor, globs de banco e flag `confirmExecute`.
+- Cada regra tem nome, cor `#RRGGBB`, globs de servidor e banco e a opção
+  `confirmExecute`. A primeira regra que casa com servidor e banco ganha. Os
+  globs ignoram maiúsculas e minúsculas, aceitam `*` (qualquer trecho) e `?`
+  (um caractere). Uma lista vazia deixa esse campo sem restrição.
 - Com `confirmExecute: true`, o SQL Beaver exige confirmação antes de **qualquer** Execute
   naquele ambiente — útil para bloquear execuções acidentais em produção.
 
@@ -65,7 +68,7 @@ própria janela de query.
 
 - Squiggles de erro de sintaxe (via ScriptDom) aparecem no editor enquanto você digita,
   com debounce de ~750ms após a última alteração.
-- Documentos acima de 200KB são ignorados automaticamente.
+- Documentos acima de 204.800 caracteres são ignorados pelos taggers de sintaxe e lint.
 
 ### Lint ao vivo (avisos de qualidade)
 
@@ -96,7 +99,7 @@ maiúsculas automaticamente enquanto você digita.
 
 ### Snippets
 
-- Expansão por Tab (~25 padrões): `ssf`, `st100`, `wh`, `cte`, `btry` e outros.
+- Expansão por Tab (25 padrões): `ssf`, `st100`, `wh`, `cte`, `btry` e outros.
 - **Placeholders navegáveis** — snippets com `$1$`, `$2$`, ... `$0$` (e o formato
   `${1:texto padrão}$`) viram campos: após expandir, **Tab** pula para o próximo
   campo, **Shift+Tab** volta, **Esc** encerra. (`$cursor$` continua valendo como `$0$`.)
@@ -212,6 +215,9 @@ Disponível no menu de contexto do editor → **SQL Beaver: Refatorar**:
 - **Script as UPDATE** — gera UPDATEs por linha (SET colunas não-PK, WHERE por PK).
 - **Script as DELETE** — gera DELETEs por linha (WHERE por PK).
 - **Script as MERGE** — gera um único MERGE com VALUES da grid como fonte.
+- UPDATE, DELETE e MERGE precisam de todas as colunas da chave primária, sem
+  repetições na grid, para gerar operações que possam alterar linhas. Verifique
+  o destino e as chaves antes de executar o script copiado.
 - **Gerar CRUD** — disponível em *Localizar objeto* para tabelas: abre janela com SELECT/INSERT/UPDATE/DELETE parametrizados.
 - **Copy as IN clause** — copia os valores da coluna selecionada como lista `IN (...)`.
 - **Open in Excel** — exporta para `.xlsx` (OpenXML) e abre no app associado;
@@ -219,7 +225,7 @@ Disponível no menu de contexto do editor → **SQL Beaver: Refatorar**:
 
 ### Sessão
 
-- **Histórico de consultas** — cada Execute grava automaticamente em
+- **Histórico de consultas** — cada Execute que passa pelo guard grava em
   `%LOCALAPPDATA%\SqlBeaver\history\yyyy-MM-dd.sql` com cabeçalho de horário,
   servidor e banco. Acessível via menu Tools > SQL Beaver > Histórico de consultas.
 - **Snapshots automáticos** — a cada 60 segundos o SQL Beaver salva o texto de
@@ -229,12 +235,13 @@ Disponível no menu de contexto do editor → **SQL Beaver: Refatorar**:
   conteúdo dos snapshots), lista (título / servidor·db / quando) e preview
   monoespaçado read-only do snapshot selecionado. Duplo-clique / **Abrir** restaura
   a aba escolhida numa nova janela de query.
-- **Restauração automática de sessão** — fechou o SSMS, ele reabre com as mesmas
-  abas. Janelas de query não salvas (SQLQueryN) são persistidas continuamente
+- **Restauração automática de sessão** — reabre a última sessão por padrão.
+  Janelas de query não salvas (SQLQueryN) são persistidas continuamente
   (a cada 5 segundos, na troca de janela e no fechamento) em
-  `%LOCALAPPDATA%\SqlBeaver\lastsession\` e nunca pedem confirmação ao fechar;
-  o conteúdo é reaberto automaticamente no próximo início. Arquivos reais com
-  alterações continuam exibindo o prompt normal de salvar do SSMS.
+  `%LOCALAPPDATA%\SqlBeaver\lastsession\`. O prompt de salvar um rascunho só é
+  dispensado após gravar o conteúdo e publicar o índice da sessão. Arquivos reais
+  modificados continuam exibindo o prompt do SSMS. Use **SQL Beaver: Reabrir abas
+  ao iniciar (ligar/desligar)** no menu de contexto para controlar a reabertura.
 - **Summarize Script** — **Summarize Script…** (Tools > SQL Beaver ou clique direito)
   lista a estrutura do documento ativo (Tipo | Linha | Resumo de até 80 caracteres)
   por statement de topo (SELECT, INSERT, UPDATE, CREATE PROCEDURE, IF, EXEC…).
@@ -242,12 +249,12 @@ Disponível no menu de contexto do editor → **SQL Beaver: Refatorar**:
 
 ## IA (opcional)
 
-Recursos de IA sob demanda (nunca no caminho da tecla — só por comando explícito).
-Você escolhe o provedor e fornece a sua própria chave de API.
+Os recursos de IA usam o provedor e a chave de API que você configura. A geração
+pode ser acionada pelo menu, atalho ou Enter em um comentário elegível.
 
 **Configuração:** `Tools > SQL Beaver > IA (configuração)…`
 
-- **Provedores:** Anthropic (Claude), OpenAI e Google Gemini. Escolha o provedor,
+- **Provedores:** Anthropic (Claude), OpenAI, Google Gemini e OpenRouter. Escolha o provedor,
   ajuste o modelo (já vem o default de cada um) e cole a sua chave de API.
 - **Chave de API:** guardada **criptografada com DPAPI** em
   `%LOCALAPPDATA%\SqlBeaver\ai.json` — só o seu usuário Windows nesta máquina a
@@ -262,25 +269,25 @@ Você escolhe o provedor e fornece a sua própria chave de API.
 **Comandos** (Tools > SQL Beaver ou clique direito no editor → **SQL Beaver: IA**):
 
 > ℹ️ Os comandos de IA e a seleção de colunas também ficam no menu de contexto
-> (clique direito no editor); os atalhos de teclado podem não disparar de forma
-> confiável no SSMS, então o menu é o caminho garantido.
+> (clique direito no editor). Use o menu se o atalho não disparar no seu SSMS.
 
 - **IA: gerar SQL de comentário** (atalho **Ctrl+K, Ctrl+A**) — posicione o cursor
   numa linha de comentário (`--` ou `/* */`) descrevendo o que você quer; o SQL
   gerado é inserido logo abaixo do comentário (uma única edição/undo). A geração
-  **aguarda o cache de schema carregar** (com timeout) antes de chamar a IA, para
-  que ela receba as tabelas reais do banco logo após conectar.
+  aguarda o cache de schema por tempo limitado quando há conexão ativa e o
+  contexto selecionado pede metadados.
 - **Gerar ao pressionar Enter num comentário** (configurável no diálogo de IA;
-  **ligado por padrão**) — ao dar Enter numa linha `--` com uma instrução real, a
-  geração dispara automaticamente, sem precisar do atalho.
+  **ligado por padrão**) — ao dar Enter numa linha de comentário `--` com pelo
+  menos oito caracteres após o prefixo, excluindo espaços em branco, a geração
+  pode disparar automaticamente.
 - **IA: explicar SQL** — explica o statement atual (ou a seleção) em PT-BR; abre o
   resultado em nova janela.
 - **IA: otimizar SQL** — analisa desempenho e propõe uma versão melhorada; abre o
   resultado em nova janela.
 
-> 🔒 **Privacidade:** ao usar esses comandos, o seu SQL e o schema do contexto
-> selecionado são enviados ao provedor de IA escolhido. Nenhum dado é enviado sem
-> que você acione um comando.
+> 🔒 **Privacidade:** a geração envia o texto do comentário. Explicar e otimizar
+> enviam o SQL. As três operações podem incluir metadados conforme o contexto
+> selecionado. **Testar conexão** envia uma instrução de teste ao provedor.
 
 ## Instalação
 
@@ -295,8 +302,13 @@ recente, remove a antiga, instala numa pasta única e **preserva suas configura�
 sem elevação (instala por usuário). Depois é só o passo obrigatório abaixo.
 
 O instalador **pergunta** se você quer apagar as configurações salvas (padrão: **não**).
-Um backup em `%LOCALAPPDATA%\SqlBeaver.bak-<data>` é feito **sempre**, mesmo ao apagar.
-Sem interação: `SqlBeaver-Setup.exe --purge` (apaga) ou `--keep` (preserva, sem perguntar).
+Quando há configurações, o instalador tenta copiá-las para
+`%LOCALAPPDATA%\SqlBeaver.bak-<data>`. Se o backup falhar, os dados são preservados.
+Em automação, use `SqlBeaver-Setup.exe --keep` (preserva) ou
+`SqlBeaver-Setup.exe --purge` (apaga após backup). Use uma opção por vez. Esses
+modos não pedem confirmação nem abrem a interface de instalação em caso de erro.
+O instalador retorna código diferente de zero em caso de falha. Consulte
+`%TEMP%\SqlBeaver-Setup.log` para detalhes.
 
 **Manual:**
 1. Pré-requisito: **SSMS 22** (amd64). Pegue o `SqlBeaver-X.Y.Z.vsix` da release
@@ -307,9 +319,9 @@ Sem interação: `SqlBeaver-Setup.exe --purge` (apaga) ou `--keep` (preserva, se
    `Tools > Options > Text Editor > Transact-SQL > IntelliSense > desmarque "Enable IntelliSense"`.
 4. Abra o SSMS, conecte uma janela de query e digite `SELECT * FROM `.
 
-Diagnóstico: `View > Output > SQL Beaver`. Se a linha de inicialização mostrar
-"total de instâncias: 2", há **duas cópias instaladas** (efeito de instalar via VSIX
-e via `deploy.ps1`) — rode `.\uninstall.ps1` e reinstale uma vez só.
+Diagnóstico: `View > Output > SQL Beaver`. Se o log indicar mais de uma instância
+na inicialização, confira se há cópias duplicadas. Feche o SSMS, rode
+`.\uninstall.ps1` e reinstale por um único método.
 
 ### Desinstalação
 
@@ -321,40 +333,18 @@ e via `deploy.ps1`) — rode `.\uninstall.ps1` e reinstale uma vez só.
 
 ## Desenvolvimento
 
-### Testes
-
-Em Windows x64, instale o SDK .NET 10 e o runtime do .NET Framework 4.8
-(ou 4.8.1). Na raiz do repositório, execute:
-
-```powershell
-dotnet restore SqlBeaver.slnx
-dotnet build SqlBeaver.slnx -c Release --no-restore -warnaserror
-dotnet test SqlBeaver.slnx -c Release --no-build --no-restore
-```
-
-O build executa os analisadores estáticos do projeto. A suíte xUnit roda sem
-SSMS, SQL Server, chaves de API ou acesso à rede após o restore do NuGet.
-Consulte o [mapa da arquitetura](docs/ARCHITECTURE.md).
-
-### Build e depuração no SSMS
-
-- Build do VSIX (requer Visual Studio; o `dotnet build` não empacota VSIX):
-  ```powershell
-  $msbuild = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
-  & $msbuild SqlBeaver.slnx /p:Configuration=Release /restore
-  ```
-  O `.vsix` é copiado para `dist\` (o de `bin\` é apagado por builds `dotnet` posteriores).
-- Iteração: build Release → fechar SSMS → `.\deploy.ps1` (copia DLLs e limpa o cache MEF) → abrir SSMS
-- Debug: abrir o SSMS e anexar o debugger ao processo `Ssms.exe` (Debug > Attach to Process)
-
-Design e decisões: specs em `docs/superpowers/specs/` (v1 autocomplete, v2 colunas/FK/snippets/format,
-v3 ambientes/navegação/refatoração/sessão, v4 geração de código/lint/completion profundo/conforto).
+Veja o [guia de contribuição](CONTRIBUTING.md) para os comandos de build, análise
+estática, testes e empacotamento. Consulte a [arquitetura](docs/ARCHITECTURE.md)
+para navegar pelo código e a [referência de configuração](docs/CONFIGURATION.md)
+para editar arquivos locais.
 
 ## Limitações conhecidas
 
 - Digitar `.` com o popup aberto não confirma o item selecionado (roadmap: commit manager com `.`).
 - Identificadores entre `[colchetes]` não disparam sugestões.
-- CTEs e subqueries: o contexto de coluna degrada para "sem sugestão" (somente tabelas diretas do FROM são rastreadas).
+- CTEs têm suporte a colunas no escopo local. A inferência de colunas em
+  subqueries e projeções complexas é parcial.
 - Guard de execução não analisa SQL dinâmico (`EXEC` / `sp_executesql`).
 - Format Document remove comentários (a extensão avisa antes de formatar).
-- As APIs internas do SSMS podem mudar em updates futuros; a extensão falha silenciosamente sem quebrar o editor.
+- A extensão usa APIs internas do SSMS. Se uma atualização afetar a integração,
+  consulte **View > Output > SQL Beaver**.

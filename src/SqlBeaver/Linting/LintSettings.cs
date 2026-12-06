@@ -36,13 +36,14 @@ namespace SqlBeaver.Linting
                 using (XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(
                     bytes, XmlDictionaryReaderQuotas.Max))
                 {
-                    reader.Read(); // <root>
+                    if (!reader.Read() || reader.GetAttribute("type") != "object")
+                        return settings;
 
                     while (reader.Read())
                     {
                         if (reader.NodeType != XmlNodeType.Element) continue;
 
-                        if (reader.Name == "disabledRules")
+                        if (reader.Depth == 1 && reader.Name == "disabledRules" && reader.GetAttribute("type") == "array")
                         {
                             // Array element — collect item children
                             var items = new List<string>();
@@ -56,7 +57,8 @@ namespace SqlBeaver.Linting
                                 sub.Read(); // <disabledRules>
                                 while (sub.Read())
                                 {
-                                    if (sub.NodeType == XmlNodeType.Element && sub.Name == "item")
+                                    if (sub.NodeType == XmlNodeType.Element && sub.Depth == 1 && sub.Name == "item" &&
+                                        sub.GetAttribute("type") == "string")
                                     {
                                         if (sub.Read() && sub.NodeType == XmlNodeType.Text)
                                             items.Add(sub.Value);

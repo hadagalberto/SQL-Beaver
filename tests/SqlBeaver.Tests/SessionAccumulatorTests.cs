@@ -6,6 +6,20 @@ namespace SqlBeaver.Tests
 {
     public class SessionAccumulatorTests
     {
+        [Fact]
+        public void PlanningAFailedWriteDoesNotPublishOrReserveItsTab()
+        {
+            // Restore asks for a filename before writing. Until a successful write
+            // is published, the existing entry owns tab-01 and tab-02 is still free.
+            var accumulator = new SessionAccumulator();
+            accumulator.Upsert("Existing.sql", "abcd", null, null, "2026-01-01T00:00:00Z");
+
+            Assert.Equal("tab-01.sql", accumulator.GetTabName("EXISTING.sql"));
+            Assert.Equal("tab-02.sql", accumulator.GetTabName("Failed.sql"));
+            Assert.Equal("Existing.sql", Assert.Single(accumulator.Entries).Caption);
+            Assert.Equal("tab-02.sql", accumulator.Upsert("Next.sql", "1234", null, null, "2026-01-01T00:00:00Z"));
+        }
+
         private static SessionEntry Upsert(SessionAccumulator acc, string caption, string hash,
             string server = null, string database = null, string savedAt = "2024-06-11T10:00:00")
         {

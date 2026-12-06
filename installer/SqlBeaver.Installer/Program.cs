@@ -4,8 +4,11 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace SqlBeaver.Installer
 {
@@ -13,7 +16,7 @@ namespace SqlBeaver.Installer
     /// Instalador standalone do SQL Beaver para SSMS 22+. Sem repositório: baixa o .vsix mais
     /// recente da release do GitHub e instala pelo VSIXInstaller.exe OFICIAL (registro robusto em
     /// qualquer máquina, ao contrário de extrair a pasta na mão). A configuração do usuário
-    /// (%LOCALAPPDATA%\SqlBeaver) NUNCA é apagada — só é copiada para backup. Sem elevação.
+    /// (%LOCALAPPDATA%\SqlBeaver) só é apagada quando solicitado e após backup. Sem elevação.
     /// Grava um log em %TEMP%\SqlBeaver-Setup.log para diagnóstico.
     /// </summary>
     internal static class Program
@@ -33,6 +36,59 @@ namespace SqlBeaver.Installer
 
         private static int Main(string[] args)
         {
+            try
+            {
+                return Run(args, !Console.IsInputRedirected && !Console.IsOutputRedirected, Install, Err, Pause);
+            }
+            finally
+            {
+                try { _log?.Flush(); _log?.Dispose(); } catch { }
+            }
+        }
+
+        internal static int Run(string[] args, bool interactive, Func<bool?, int> install,
+            Action<string> error, Action pause)
+        {
+            bool? purge = null;
+            foreach (string arg in args)
+            {
+                bool requested;
+                switch (arg.ToLowerInvariant())
+                {
+                    case "--purge": case "/purge": case "-p": requested = true; break;
+                    case "--keep": case "/keep": requested = false; break;
+                    default:
+                        error("Argumento desconhecido: " + arg + ". Uso: SqlBeaver-Setup.exe [--keep | --purge]");
+                        return 5;
+                }
+                if (purge.HasValue && purge.Value != requested)
+                {
+                    error("Use apenas uma opção: --keep ou --purge.");
+                    return 5;
+                }
+                purge = requested;
+            }
+
+            int code;
+            try
+            {
+                code = install(purge ?? (interactive ? (bool?)null : false));
+            }
+            catch (Exception ex)
+            {
+                string logLocation = _logPath == null ? "" : " Veja o log: " + _logPath;
+                error("Falha na instalação: " + ex.Message + logLocation);
+                if (!(ex is InvalidOperationException || ex is IOException || ex is UnauthorizedAccessException))
+                    ToLog("[detalhes] ", ex.ToString());
+                code = 99;
+            }
+
+            if (interactive && !purge.HasValue) pause();
+            return code;
+        }
+
+        private static int Install(bool? purgeOption)
+        {
             InitLog();
             TemporaryVsix download = null;
             try
@@ -40,28 +96,20 @@ namespace SqlBeaver.Installer
                 Console.Title = "SQL Beaver — Instalador";
                 Head("SQL Beaver — Instalador");
 
-                bool purgeFlag = args != null && args.Any(a =>
-                    a.Equals("--purge", StringComparison.OrdinalIgnoreCase) ||
-                    a.Equals("/purge", StringComparison.OrdinalIgnoreCase) ||
-                    a.Equals("-p", StringComparison.OrdinalIgnoreCase));
-                bool keepFlag = args != null && args.Any(a =>
-                    a.Equals("--keep", StringComparison.OrdinalIgnoreCase) ||
-                    a.Equals("/keep", StringComparison.OrdinalIgnoreCase));
-
                 Info("Instala/atualiza a extensão no SSMS 22+.");
                 Info("Log detalhado: " + _logPath + "\n");
 
                 if (SsmsRunning())
                 {
-                    Warn("O SSMS está aberto. Feche-o e rode o instalador de novo.");
-                    return Pause(1);
+                    Err("O SSMS está aberto. Feche-o e rode o instalador de novo.");
+                    return 1;
                 }
 
                 List<string> ideDirs = FindIdeDirs();
                 if (ideDirs.Count == 0)
                 {
                     Err("Não encontrei o SSMS 22+ (Ssms.exe) neste PC. Instale o SSMS 22 primeiro.");
-                    return Pause(2);
+                    return 2;
                 }
                 Info("SSMS 22+ encontrado em: " + string.Join(" ; ", ideDirs));
 
@@ -69,80 +117,53 @@ namespace SqlBeaver.Installer
                 if (vsixInstaller == null)
                 {
                     Err("VSIXInstaller.exe não encontrado ao lado do Ssms.exe. Instalação abortada.");
-                    return Pause(3);
+                    return 3;
                 }
                 Info("VSIXInstaller: " + vsixInstaller);
 
-                // 1) Configuração do usuário: backup SEMPRE; apagar só se pedido.
-                string cfg = Path.Combine(LocalAppData, "SqlBeaver");
-                bool hasCfg = Directory.Exists(cfg);
-                bool purge = purgeFlag;
-                if (hasCfg && !purgeFlag && !keepFlag)
-                    purge = AskYesNo("Apagar as configurações salvas (chaves de IA, ambientes, snippets, histórico, sessões)?");
-
-                string backupPath = null;
-                if (hasCfg)
-                {
-                    backupPath = cfg + ".bak-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-                    try { CopyDir(cfg, backupPath); Ok("Configuração salva em backup: " + backupPath); }
-                    catch (Exception ex) { backupPath = null; Warn("Backup da config falhou (" + ex.Message + ")."); }
-                }
-
-                if (purge && hasCfg)
-                {
-                    if (backupPath == null)
-                    {
-                        Warn("Backup falhou — NÃO vou apagar a configuração (segurança).");
-                    }
-                    else
-                    {
-                        try
-                        {
-                            Directory.Delete(cfg, recursive: true);
-                            Ok("Configurações APAGADAS. Backup em: " + backupPath);
-                        }
-                        catch (Exception ex) { Warn("Não consegui apagar a configuração (" + ex.Message + ")."); }
-                    }
-                }
-                else if (hasCfg)
-                {
-                    Info("Configuração preservada (rode com --purge para apagar).");
-                }
-
-                // 2) Baixar o .vsix mais recente da release.
+                // Download before changing either the installed extension or the user's data.
                 Info("Baixando a versão mais recente do GitHub…");
                 download = new TemporaryVsix(Path.GetTempPath());
                 string vsix = download.FilePath;
-                DownloadLatestVsix(vsix);
+                using (var client = CreateReleaseClient())
+                    DownloadLatestVsix(client, vsix).GetAwaiter().GetResult();
                 Ok("Baixado: " + Path.GetFileName(vsix));
 
-                // 3) Desinstalar versão antiga (best-effort; ignora se não instalada).
+                string cfg = Path.Combine(LocalAppData, "SqlBeaver");
+                bool hasCfg = Directory.Exists(cfg);
+                bool purge = hasCfg && (purgeOption ?? AskYesNo("Apagar as configurações salvas (chaves de IA, ambientes, snippets, histórico, sessões)?"));
+                if (hasCfg)
+                {
+                    string backupPath = cfg + ".bak-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                    if (!ApplyConfigurationPolicy(cfg, backupPath, purge, Info, Warn, Err))
+                    {
+                        return 6;
+                    }
+                }
+
+                // Desinstalar versão antiga (best-effort; ignora se não instalada).
                 Info("Removendo versão antiga (se houver)…");
                 int un = RunVsix(vsixInstaller, "/quiet /uninstall:" + ExtensionId, 300);
                 Info("  VSIXInstaller /uninstall exit=" + un + (un == 0 ? " (removida)" : " (nada a remover ou já ausente)"));
 
-                // 4) Instalar a nova — /quiet primeiro; se falhar, com UI para o usuário ver o motivo.
+                // Instalar a nova — /quiet primeiro, com fallback de UI no modo interativo.
                 Info("Instalando…");
-                int inst = RunVsix(vsixInstaller, "/quiet \"" + vsix + "\"", 600);
+                int inst = InstallPackage(vsix, !purgeOption.HasValue,
+                    arguments => RunVsix(vsixInstaller, arguments, 600), Warn);
                 if (inst != 0 && inst != 1001)
                 {
-                    Warn("Instalação silenciosa retornou " + inst + " — abrindo o instalador com interface…");
-                    inst = RunVsix(vsixInstaller, "\"" + vsix + "\"", 600);
-                }
-                if (inst != 0 && inst != 1001)
-                {
-                    Err("VSIXInstaller retornou código " + inst + ". Veja o log: " + _logPath);
-                    return Pause(4);
+                    Err(VsixFailure(inst) + " Veja o log: " + _logPath);
+                    return 4;
                 }
                 Ok("Extensão instalada (VSIXInstaller exit=" + inst + ").");
 
-                // 5) Limpar cache MEF + registrar (headless).
+                // Limpar cache MEF + registrar (headless).
                 int mef = ClearMefCaches();
                 Info("Cache MEF limpo em " + mef + " instância(s).");
                 Info("Registrando no SSMS (headless, ~30s)…");
                 MergeShellConfig(ideDirs);
 
-                // 6) Verificação.
+                // Verificação.
                 int copies = CountInstalledDlls(out string where);
                 if (copies >= 1)
                     Ok($"Verificado: {copies} cópia(s) instalada(s). Ex.: {where}");
@@ -152,20 +173,13 @@ namespace SqlBeaver.Installer
                 Info("");
                 Ok("Instalação concluída. Abra o SSMS (a 1ª abertura é mais lenta — reconstrói o cache).");
                 Info("Se o menu 'Tools > SQL Beaver' não aparecer na 1ª vez, feche e abra o SSMS de novo.");
-                Info("Sua configuração (chaves de IA, ambientes, snippets, histórico) foi preservada.");
-                return Pause(0);
-            }
-            catch (Exception ex)
-            {
-                Err("Falha na instalação: " + ex);
-                return Pause(99);
+                return 0;
             }
             finally
             {
                 try { download?.Dispose(); }
                 catch (IOException ex) { Warn("Não consegui remover o download temporário (" + ex.Message + ")."); }
                 catch (UnauthorizedAccessException ex) { Warn("Não consegui remover o download temporário (" + ex.Message + ")."); }
-                try { _log?.Flush(); _log?.Dispose(); } catch { }
             }
         }
 
@@ -260,28 +274,88 @@ namespace SqlBeaver.Installer
         // Download da release
         // ─────────────────────────────────────────────────────────────────────
 
-        private static void DownloadLatestVsix(string destination)
+        private static HttpClient CreateReleaseClient()
         {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-
-            string json;
-            using (var wc = new WebClient())
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            var client = new HttpClient
             {
-                wc.Headers.Add("User-Agent", "SqlBeaver-Installer");
-                wc.Headers.Add("Accept", "application/vnd.github+json");
-                json = wc.DownloadString(ReleaseApi);
-            }
+                Timeout = TimeSpan.FromMinutes(2),
+                MaxResponseContentBufferSize = 64 * 1024 * 1024,
+            };
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("SqlBeaver-Installer");
+            return client;
+        }
 
-            Uri url = ReleaseAsset.FindVsix(json, Repo);
-            if (url == null)
-                throw new Exception("A release mais recente não tem um .vsix anexado.");
-
-            Info("  URL: " + url);
-            using (var wc = new WebClient())
+        internal static async Task DownloadLatestVsix(HttpClient client, string destination)
+        {
+            try
             {
-                wc.Headers.Add("User-Agent", "SqlBeaver-Installer");
-                wc.DownloadFile(url, destination);
+                Uri url;
+                using (var request = new HttpRequestMessage(HttpMethod.Get, ReleaseApi))
+                {
+                    request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                    using (var response = await client.SendAsync(request).ConfigureAwait(false))
+                    {
+                        CheckDownloadStatus(response, "consultar a última release");
+                        url = ReleaseAsset.FindVsix(await response.Content.ReadAsStringAsync().ConfigureAwait(false), Repo);
+                    }
+                }
+
+                if (url == null)
+                    throw new InvalidOperationException("A versão mais recente não tem um VSIX válido. Confira os anexos na página de releases do SQL Beaver.");
+
+                using (var response = await client.GetAsync(url).ConfigureAwait(false))
+                {
+                    CheckDownloadStatus(response, "baixar o VSIX");
+                    using (var file = File.Create(destination))
+                    {
+                        if (response.Content != null)
+                            await response.Content.CopyToAsync(file).ConfigureAwait(false);
+                        if (file.Length == 0)
+                            throw new InvalidOperationException("O VSIX baixado está vazio. Tente novamente ou baixe o VSIX manualmente.");
+                    }
+                }
             }
+            catch (OperationCanceledException ex)
+            {
+                throw new InvalidOperationException("O download do GitHub excedeu o tempo limite. Verifique sua conexão e tente novamente.", ex);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new InvalidOperationException("Não foi possível acessar o GitHub ou receber o arquivo da release. Verifique sua conexão ou baixe o VSIX manualmente.", ex);
+            }
+            catch (SerializationException ex)
+            {
+                throw new InvalidOperationException("O GitHub retornou uma resposta de release inválida. Tente novamente ou baixe o VSIX manualmente.", ex);
+            }
+        }
+
+        private static void CheckDownloadStatus(HttpResponseMessage response, string operation)
+        {
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Não foi possível {operation} no GitHub (HTTP {(int)response.StatusCode}). Tente novamente ou baixe o VSIX manualmente.");
+        }
+
+        internal static string VsixFailure(int code)
+        {
+            switch (code)
+            {
+                case -2: return "VSIXInstaller excedeu o tempo limite de 10 minutos.";
+                case -1:
+                case -3: return "Não foi possível iniciar o VSIXInstaller.";
+                default: return "VSIXInstaller retornou código " + code + ".";
+            }
+        }
+
+        internal static int InstallPackage(string vsix, bool interactive, Func<string, int> run, Action<string> warn)
+        {
+            string package = "\"" + vsix + "\"";
+            int result = run("/quiet " + package);
+            if (result == 0 || result == 1001 || !interactive)
+                return result;
+
+            warn("Instalação silenciosa falhou. " + VsixFailure(result) + " Abrindo o instalador com interface…");
+            return run(package);
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -407,6 +481,37 @@ namespace SqlBeaver.Installer
             catch { return Array.Empty<string>(); }
         }
 
+        internal static bool ApplyConfigurationPolicy(string config, string backup, bool purge,
+            Action<string> info, Action<string> warn, Action<string> error)
+        {
+            try
+            {
+                CopyDir(config, backup);
+                info("Configuração salva em backup: " + backup);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                string message = "Falha no backup da configuração. Os dados foram preservados. " + ex.Message;
+                if (purge) error(message);
+                else warn(message);
+                return !purge;
+            }
+
+            if (!purge) return true;
+
+            try
+            {
+                Directory.Delete(config, recursive: true);
+                info("Configurações apagadas. Backup em: " + backup);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                error("Não foi possível apagar toda a configuração. Backup em: " + backup + ". " + ex.Message);
+                return false;
+            }
+        }
+
         private static void CopyDir(string src, string dst)
         {
             Directory.CreateDirectory(dst);
@@ -443,7 +548,7 @@ namespace SqlBeaver.Installer
         private static void Info(string s) { Console.WriteLine(s); ToLog("", s); }
         private static void Ok(string s)   { Color(ConsoleColor.Green, "[ok] " + s); ToLog("[ok] ", s); }
         private static void Warn(string s) { Color(ConsoleColor.Yellow, "[aviso] " + s); ToLog("[aviso] ", s); }
-        private static void Err(string s)  { Color(ConsoleColor.Red, "[erro] " + s); ToLog("[erro] ", s); }
+        private static void Err(string s)  { Console.Error.WriteLine("[erro] " + s); ToLog("[erro] ", s); }
 
         private static void Color(ConsoleColor c, string s)
         {
@@ -452,11 +557,10 @@ namespace SqlBeaver.Installer
             Console.ResetColor();
         }
 
-        private static int Pause(int code)
+        private static void Pause()
         {
             Console.WriteLine("\nPressione qualquer tecla para sair…");
             try { Console.ReadKey(true); } catch { }
-            return code;
         }
     }
 }

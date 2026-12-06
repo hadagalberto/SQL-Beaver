@@ -13,6 +13,20 @@ namespace SqlBeaver.Tests
 {
     public class AiProvidersTests
     {
+        // RFC 9110 §§15.5.1, 15.5.5 and 15.6.4 distinguish bad requests, missing
+        // resources and temporary outages. Configuration checks only help the first two.
+        // https://www.rfc-editor.org/rfc/rfc9110.html#section-15
+        [Theory]
+        [InlineData(400, "Confira o modelo nas configurações de IA")]
+        [InlineData(404, "modelo está disponível no provedor escolhido")]
+        [InlineData(503, "Tente novamente mais tarde")]
+        public void ProviderFailureMessagesIncludeTheStatusAndAnAction(int code, string action)
+        {
+            string message = AiHttp.MapStatus(code);
+            Assert.Contains($"HTTP {code}", message);
+            Assert.Contains(action, message);
+        }
+
         private static AiRequest Req() => new AiRequest
         {
             System = "Você é um especialista em T-SQL.",

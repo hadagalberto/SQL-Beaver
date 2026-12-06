@@ -47,6 +47,21 @@ namespace SqlBeaver.Tests
             Assert.Empty(LintRuleSet.CreateDefault().Inspect(fragment, LintSettings.CreateDefault().DisabledRules));
         }
 
+        // RFC 8259 §§4–5 distinguish object member values and array elements. The
+        // documented contract reads the top-level array and only its string elements.
+        // https://www.rfc-editor.org/rfc/rfc8259.html#section-4
+        [Theory]
+        [InlineData("{\"disabledRules\":[\"select-star\"],\"future\":{\"disabledRules\":[\"missing-schema\"]}}")]
+        [InlineData("{\"disabledRules\":[[\"missing-schema\"],\"select-star\"]}")]
+        public void NestedValuesCannotDisableOtherRules(string json)
+        {
+            var settings = LintSettings.Load(json);
+            var fragment = Parse("SELECT * FROM Items;");
+
+            var diagnostic = Assert.Single(LintRuleSet.CreateDefault().Inspect(fragment, settings.DisabledRules));
+            Assert.Equal("missing-schema", diagnostic.RuleId);
+        }
+
         private static TSqlFragment Parse(string sql)
         {
             using (var reader = new StringReader(sql))
