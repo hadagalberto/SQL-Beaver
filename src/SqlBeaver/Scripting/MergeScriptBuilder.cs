@@ -13,38 +13,20 @@ namespace SqlBeaver.Scripting
     {
         private const int MaxRows = 1000;
         private const string NoPkComment =
-            "-- ATENÇÃO: chave primária não resolvida; ajuste o ON\r\n";
+            "-- ATENÇÃO: chave primária não resolvida; ajuste o ON e remova a condi??o que bloqueia o INSERT\r\n";
 
         public static string Build(GridData data, string tableName, IReadOnlyList<string> pkColumns)
         {
-            bool hasPk = pkColumns != null && pkColumns.Count > 0;
+            if (data.Rows.Count == 0 || data.Columns.Count == 0)
+                return string.Empty;
 
-            // Identify PK and non-PK column indexes
-            var pkIndexes    = new List<int>();
+            IReadOnlyList<int> pkIndexes = data.ResolvePrimaryKey(pkColumns);
+            bool hasPk = pkIndexes.Count > 0;
+            var keyIndexes = new HashSet<int>(pkIndexes);
             var nonPkIndexes = new List<int>();
-
             for (int c = 0; c < data.Columns.Count; c++)
-            {
-                bool isPk = false;
-                if (hasPk)
-                {
-                    foreach (string pk in pkColumns)
-                    {
-                        if (string.Equals(data.Columns[c].Name, pk, StringComparison.OrdinalIgnoreCase))
-                        {
-                            isPk = true;
-                            break;
-                        }
-                    }
-                }
-
-                if (isPk) pkIndexes.Add(c);
-                else      nonPkIndexes.Add(c);
-            }
-
-            // PK known but none of its columns exist in this grid projection → treat as unresolved
-            if (hasPk && pkIndexes.Count == 0)
-                hasPk = false;
+                if (!keyIndexes.Contains(c))
+                    nonPkIndexes.Add(c);
 
             int rowCount = Math.Min(data.Rows.Count, MaxRows);
             bool truncated = data.Rows.Count > MaxRows;
@@ -123,7 +105,10 @@ namespace SqlBeaver.Scripting
             }
 
             // WHEN NOT MATCHED THEN INSERT
-            sb.Append("WHEN NOT MATCHED THEN INSERT (");
+            sb.Append("WHEN NOT MATCHED");
+            if (!hasPk)
+                sb.Append(" AND /* confirme a chave antes de inserir */ 1 = 0");
+            sb.Append(" THEN INSERT (");
             sb.Append(colList);
             sb.Append(")\r\nVALUES (");
             for (int c = 0; c < data.Columns.Count; c++)

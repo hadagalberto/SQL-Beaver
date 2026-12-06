@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace SqlBeaver.Analysis
 {
@@ -22,9 +25,47 @@ namespace SqlBeaver.Analysis
     {
         public static IReadOnlyList<DangerousStatement> Find(string sql)
         {
-            var result = new List<DangerousStatement>();
             if (string.IsNullOrEmpty(sql))
-                return result;
+                return Array.Empty<DangerousStatement>();
+
+            using (var reader = new StringReader(sql))
+            {
+                var parser = new TSql170Parser(initialQuotedIdentifiers: true);
+                TSqlFragment script = parser.Parse(reader, out var errors);
+                if (errors.Count == 0)
+                {
+                    var visitor = new UnfilteredDmlVisitor();
+                    script.Accept(visitor);
+                    return visitor.Statements.OrderBy(statement => statement.Line).ToList();
+                }
+            }
+
+            // Preserve best-effort warnings for input outside ScriptDom's grammar (e.g. SQLCMD).
+            return FindLexically(sql);
+        }
+
+        private sealed class UnfilteredDmlVisitor : TSqlFragmentVisitor
+        {
+            internal List<DangerousStatement> Statements { get; } = new List<DangerousStatement>();
+
+            public override void ExplicitVisit(DeleteSpecification node)
+            {
+                if (node.WhereClause == null)
+                    Statements.Add(new DangerousStatement("DELETE", node.StartLine));
+                base.ExplicitVisit(node);
+            }
+
+            public override void ExplicitVisit(UpdateSpecification node)
+            {
+                if (node.WhereClause == null)
+                    Statements.Add(new DangerousStatement("UPDATE", node.StartLine));
+                base.ExplicitVisit(node);
+            }
+        }
+
+        private static IReadOnlyList<DangerousStatement> FindLexically(string sql)
+        {
+            var result = new List<DangerousStatement>();
 
             int line = 1;
             int parenDepth = 0;

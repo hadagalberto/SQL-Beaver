@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SqlBeaver\SqlBeaver.csproj" />
+    <ProjectReference Include="..\..\installer\SqlBeaver.Installer\SqlBeaver.Installer.csproj" />
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 
 </Project>

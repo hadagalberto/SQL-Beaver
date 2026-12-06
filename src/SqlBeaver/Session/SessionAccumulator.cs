@@ -32,6 +32,9 @@ namespace SqlBeaver.Session
             }
         }
 
+        internal string GetTabName(string caption)
+            => _byCaption.TryGetValue(caption, out SessionEntry entry) ? entry.File : NextTabName();
+
         /// <summary>
         /// Insere ou atualiza a entrada do <paramref name="caption"/>. Em uma inserção nova,
         /// atribui um nome de aba estável <c>tab-NN.sql</c> (preservado em upserts futuros).
@@ -53,7 +56,7 @@ namespace SqlBeaver.Session
                 return existing.File;
             }
 
-            string tabName = NextTabName();
+            string tabName = GetTabName(caption);
             var entry = new SessionEntry
             {
                 File = tabName,

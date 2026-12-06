@@ -87,6 +87,23 @@ namespace SqlBeaver.Tests
         }
 
         [Fact]
+        public async Task SeparatorInsideConnectionNamesDoesNotCrossCacheEntries()
+        {
+            // (srv|part, db) and (srv, part|db) are different server/database pairs.
+            var source = new FakeSource();
+            var cache = new MetadataCache(source, Ttl, Cooldown, () => DateTime.UtcNow);
+            cache.TryGet("srv|part", "db", Req());
+            await cache.GetLastLoadForTestAsync("srv|part", "db");
+
+            var second = new DbMetadata(new[] { "other" }, Array.Empty<TableEntry>());
+            source.Handler = () => Task.FromResult(second);
+            Assert.Null(cache.TryGet("srv", "part|db", Req()));
+            await cache.GetLastLoadForTestAsync("srv", "part|db");
+            Assert.Same(second, cache.TryGet("srv", "part|db", Req()));
+            Assert.Equal(new[] { "dbo", "vendas" }, cache.TryGet("srv|part", "db", Req()).Schemas);
+        }
+
+        [Fact]
         public async Task AfterTtl_ServesStaleWhileRefreshPending_ThenServesNew()
         {
             var now = new DateTime(2026, 6, 10, 12, 0, 0, DateTimeKind.Utc);

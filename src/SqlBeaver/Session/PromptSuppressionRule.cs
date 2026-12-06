@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace SqlBeaver.Session
@@ -10,6 +11,13 @@ namespace SqlBeaver.Session
     {
         public static bool ShouldMarkSaved(bool documentSavedFlag, bool isScratchDocument, bool snapshotWritten)
             => !documentSavedFlag && isScratchDocument && snapshotWritten;
+
+        internal static void PublishBeforeSuppressing(Action publishIndex, IReadOnlyList<Action> suppressPrompts)
+        {
+            publishIndex();
+            foreach (Action suppressPrompt in suppressPrompts)
+                suppressPrompt();
+        }
 
         /// <summary>Rascunho = caminho vazio, arquivo inexistente, ou residente na pasta temp.</summary>
         public static bool IsScratchPath(string fullName, bool fileExists, string tempRoot)

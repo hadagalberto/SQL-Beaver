@@ -6,6 +6,21 @@ namespace SqlBeaver.Tests
 {
     public class PromptSuppressionRuleTests
     {
+        [Fact]
+        public void IndexFailureLeavesSavePromptEnabled()
+        {
+            // A written tab file is unrecoverable without an index that points to it.
+            bool markedSaved = false;
+            var marks = new System.Action[] { () => markedSaved = true };
+            Assert.Throws<System.IO.IOException>(() => PromptSuppressionRule.PublishBeforeSuppressing(
+                () => throw new System.IO.IOException("synthetic index write failure"), marks));
+            Assert.False(markedSaved);
+
+            bool indexPublished = false;
+            PromptSuppressionRule.PublishBeforeSuppressing(() => indexPublished = true,
+                new System.Action[] { () => { Assert.True(indexPublished); markedSaved = true; } });
+            Assert.True(markedSaved);
+        }
         // ------------------------------------------------------------------
         // ShouldMarkSaved — tabela de verdade (parâmetro middle agora é
         // isScratchDocument em vez de fileExistsOnDisk)

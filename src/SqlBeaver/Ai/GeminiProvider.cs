@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace SqlBeaver.Ai
 {
-    /// <summary>Provedor Google (Gemini) — POST /v1beta/models/{model}:generateContent?key=KEY.</summary>
+    /// <summary>Provedor Google (Gemini) — POST /v1beta/models/{model}:generateContent.</summary>
     public sealed class GeminiProvider : IAiProvider
     {
         public string Id => "gemini";
@@ -80,7 +80,7 @@ namespace SqlBeaver.Ai
             string text = null;
             if (resp?.Candidates != null && resp.Candidates.Length > 0)
             {
-                Part[] parts = resp.Candidates[0].Content?.Parts;
+                Part[] parts = resp.Candidates[0]?.Content?.Parts;
                 if (parts != null && parts.Length > 0)
                 {
                     // Concatena apenas as partes de resposta (ignora as de raciocínio thought=true).
@@ -98,8 +98,27 @@ namespace SqlBeaver.Ai
             return text;
         }
 
-        internal static string BuildEndpoint(string model, string apiKey)
-            => $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey ?? string.Empty)}";
+        internal static HttpRequestMessage BuildRequest(AiRequest req, string model, string apiKey)
+        {
+            if (string.IsNullOrWhiteSpace(model) || model == "." || model == "..")
+                throw new ArgumentException("modelo Gemini inválido", nameof(model));
+
+            string endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
+                Uri.EscapeDataString(model) + ":generateContent";
+            string json = BuildRequestBody(req, model);
+            var message = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            try
+            {
+                message.Headers.Add("x-goog-api-key", apiKey);
+                message.Content = new StringContent(json, Encoding.UTF8, "application/json");
+                return message;
+            }
+            catch
+            {
+                message.Dispose();
+                throw;
+            }
+        }
 
         // ── HTTP ──────────────────────────────────────────────────────────────
 
@@ -107,12 +126,8 @@ namespace SqlBeaver.Ai
         {
             try
             {
-                string json = BuildRequestBody(req, model);
-                string endpoint = BuildEndpoint(model, apiKey);
-                using (var msg = new HttpRequestMessage(HttpMethod.Post, endpoint))
+                using (var msg = BuildRequest(req, model, apiKey))
                 {
-                    msg.Content = new StringContent(json, Encoding.UTF8, "application/json");
-
                     using (HttpResponseMessage resp = await AiHttp.Client.SendAsync(msg, ct).ConfigureAwait(false))
                     {
                         string responseText = await ReadBodyAsync(resp).ConfigureAwait(false);

@@ -38,7 +38,7 @@ jobs:
           msbuild-architecture: x64
 
       - name: Restore
-        run: dotnet restore SqlBeaver.slnx
+        run: dotnet restore SqlBeaver.slnx -p:NuGetAuditMode=all -p:NuGetAuditLevel=low -warnaserror
 
       - name: Build e análise estática
         run: dotnet build SqlBeaver.slnx --configuration Release --no-restore --nologo -warnaserror
@@ -48,6 +48,9 @@ jobs:
           dotnet test SqlBeaver.slnx --configuration Release --no-build --no-restore --nologo
           --blame-hang-timeout 60s --blame-hang-dump-type none
           -- RunConfiguration.TreatNoTestsAsError=true
+
+      - name: Test deployment script with a fake installer
+        run: ./tests/DeployScript.Tests.ps1
 
       # VSCT/VSIX só compilam no MSBuild completo (gate IsFullMsBuild).
       - name: Build VSIX (MSBuild completo)

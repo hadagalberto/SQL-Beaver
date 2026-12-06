@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using SqlBeaver.Scripting;
 
 namespace SqlBeaver.Refactoring
 {
@@ -21,7 +22,7 @@ namespace SqlBeaver.Refactoring
             var sb = new StringBuilder();
 
             string qualified = string.IsNullOrEmpty(call.Schema) ? call.Proc : call.Schema + "." + call.Proc;
-            sb.Append("-- inline de ").Append(qualified).Append(nl);
+            sb.Append("-- inline de ").Append(SqlComment.EscapeLineText(qualified)).Append(nl);
 
             if (proc.ContainsReturnWithValue)
                 sb.Append("-- aviso: a proc tinha RETURN com valor; revise o fluxo").Append(nl);
@@ -35,28 +36,15 @@ namespace SqlBeaver.Refactoring
                 else positional.Add(a.ValueText);
             }
 
-            int posIndex = 0;
-            foreach (ProcParameter p in proc.Parameters)
+            for (int i = 0; i < proc.Parameters.Count; i++)
             {
+                ProcParameter p = proc.Parameters[i];
                 string type = string.IsNullOrEmpty(p.Type) ? "sql_variant" : p.Type;
-                string value;
-
-                if (p.Name != null && named.TryGetValue(p.Name, out string namedVal))
-                {
-                    value = namedVal;
-                }
-                else if (named.Count == 0 && posIndex < positional.Count)
-                {
-                    value = positional[posIndex++];
-                }
-                else if (!string.IsNullOrEmpty(p.DefaultOrNull))
-                {
-                    value = p.DefaultOrNull;
-                }
-                else
-                {
-                    value = "NULL /* sem argumento */";
-                }
+                string value = i < positional.Count ? positional[i] : null;
+                if (p.Name != null && named.TryGetValue(p.Name, out string namedValue))
+                    value = namedValue;
+                if (string.IsNullOrEmpty(value) || string.Equals(value, "DEFAULT", StringComparison.OrdinalIgnoreCase))
+                    value = string.IsNullOrEmpty(p.DefaultOrNull) ? "NULL /* sem argumento */" : p.DefaultOrNull;
 
                 sb.Append("DECLARE ").Append(p.Name).Append(' ').Append(type)
                   .Append(" = ").Append(value).Append(';').Append(nl);

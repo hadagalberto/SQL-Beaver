@@ -100,5 +100,47 @@ namespace SqlBeaver.Tests
             Assert.Equal("anthropic", loaded.Provider);
             Assert.Equal("scope", loaded.SchemaScope);
         }
+
+        [Fact]
+        public void Config_IgnoresNestedKeysFromUnknownObjects()
+        {
+            // Only the root members participate in this configuration contract.
+            var cfg = AiConfig.Load("{\"schemaScope\":\"none\",\"unknown\":{\"schemaScope\":\"all\",\"provider\":\"openai\"}}");
+            Assert.Equal("none", cfg.SchemaScope);
+            Assert.Equal("anthropic", cfg.Provider);
+        }
+
+        [Fact]
+        public void Config_UsesValidJsonEscapesForControlCharacters()
+        {
+            // RFC 8259 §7 requires escaping U+0000 through U+001F in JSON strings.
+            var cfg = new AiConfig { Model = "name\tline\r\n" };
+            string json = cfg.Serialize();
+            Assert.Contains("\"model\": \"name\\tline\\r\\n\"", json);
+            Assert.Equal("name\tline\r\n", AiConfig.Load(json).Model);
+        }
+
+        [Fact]
+        public void SavingAReplacementKeyPublishesItOnlyAfterEncryptionAndStorageSucceed()
+        {
+            // Failed DPAPI or I/O must preserve the previous encrypted credential and surface a failure.
+            var cfg = new AiConfig { KeyProtected = "old-protected" };
+            string plaintext = "synthetic-" + new string('0', 24);
+            bool wrote = false;
+            Assert.Throws<System.InvalidOperationException>(() =>
+                AiConfigStore.Persist(cfg, plaintext, _ => null, _ => wrote = true));
+            Assert.False(wrote);
+            Assert.Equal("old-protected", cfg.KeyProtected);
+
+            Assert.Throws<System.IO.IOException>(() => AiConfigStore.Persist(cfg, plaintext, _ => "new-protected",
+                _ => throw new System.IO.IOException("synthetic write failure")));
+            Assert.Equal("old-protected", cfg.KeyProtected);
+
+            string saved = null;
+            AiConfigStore.Persist(cfg, plaintext, _ => "new-protected", json => saved = json);
+            Assert.DoesNotContain(plaintext, saved);
+            Assert.Contains("\"keyProtected\": \"new-protected\"", saved);
+            Assert.Equal("new-protected", cfg.KeyProtected);
+        }
     }
 }

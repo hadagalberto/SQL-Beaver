@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using SqlBeaver.Scripting;
 
 namespace SqlBeaver.Session
 {
@@ -30,13 +31,16 @@ namespace SqlBeaver.Session
             sb.Append("/* ===== ");
             sb.Append(timestamp.ToString("HH:mm:ss"));
             sb.Append("  [");
-            sb.Append(srv);
+            sb.Append(EscapeCommentText(srv));
             sb.Append("].[");
-            sb.Append(db);
+            sb.Append(EscapeCommentText(db));
             sb.Append("] ===== */\r\n");
             sb.Append(trimmedSql);
             sb.Append("\r\n\r\n");
             return sb.ToString();
         }
+
+        private static string EscapeCommentText(string value)
+            => SqlComment.EscapeLineText(SqlComment.EscapeBlockText(value));
     }
 }

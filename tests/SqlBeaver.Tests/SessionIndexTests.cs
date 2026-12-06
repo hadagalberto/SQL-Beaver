@@ -25,6 +25,14 @@ namespace SqlBeaver.Tests
         }
 
         [Fact]
+        public void Load_NullEntryDoesNotDiscardOtherRecoverableSnapshots()
+        {
+            // A null is legal JSON, but has no file or caption for recovery to use.
+            var entry = Assert.Single(SessionIndex.Load("{\"entries\":[null,{\"file\":\"snap-ab.sql\",\"caption\":\"draft\"}]}"));
+            Assert.Equal("snap-ab.sql", entry.File);
+        }
+
+        [Fact]
         public void Load_ValidJson_ReturnsEntries()
         {
             string json = "{\"entries\":[{\"file\":\"snap-abc.sql\",\"caption\":\"query1\",\"server\":\"s\",\"database\":\"d\",\"savedAt\":\"2024-06-11T10:00:00\",\"contentHash\":\"aabbccdd\"}]}";
@@ -101,6 +109,17 @@ namespace SqlBeaver.Tests
             Assert.Single(result);
             Assert.Equal("f1-new.sql", result[0].File);
             Assert.Equal("newhash", result[0].ContentHash);
+        }
+
+        [Fact]
+        public void Upsert_OrdersByInstantAcrossOffsetChanges()
+        {
+            // 01:55 at -04:00 is 05:55 UTC. 01:10 at -05:00 is 06:10 UTC.
+            var before = new SessionEntry { Caption = "before", SavedAt = "2026-11-01T01:55:00.0000000-04:00" };
+            var after = new SessionEntry { Caption = "after", SavedAt = "2026-11-01T01:10:00.0000000-05:00" };
+            var invalid = new SessionEntry { Caption = "invalid", SavedAt = "zz" };
+            Assert.Equal(new[] { "after", "before", "invalid" },
+                SessionIndex.Upsert(new[] { before, invalid }, after).Select(entry => entry.Caption));
         }
 
         [Fact]

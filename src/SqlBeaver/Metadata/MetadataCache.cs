@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -183,6 +184,7 @@ namespace SqlBeaver.Metadata
             return Task.CompletedTask;
         }
 
-        private static string Key(string server, string database) => server + "|" + database;
+        private static string Key(string server, string database)
+            => (server?.Length ?? 0).ToString(CultureInfo.InvariantCulture) + ":" + server + database;
     }
 }

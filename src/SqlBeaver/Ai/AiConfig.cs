@@ -1,7 +1,4 @@
 using System.Runtime.Serialization;
-using System.Runtime.Serialization.Json;
-using System.Text;
-using System.Xml;
 
 namespace SqlBeaver.Ai
 {
@@ -41,15 +38,17 @@ namespace SqlBeaver.Ai
         };
 
         /// <summary>Serializa no mesmo formato do arquivo ai.json. Não inclui o plaintext da chave.</summary>
-        public string Serialize()
+        public string Serialize() => Serialize(KeyProtected);
+
+        internal string Serialize(string protectedKey)
         {
             return
                 "{\r\n" +
-                $"  \"provider\": \"{Escape(Provider ?? "anthropic")}\",\r\n" +
-                $"  \"model\": \"{Escape(Model ?? "")}\",\r\n" +
-                $"  \"schemaScope\": \"{Escape(SchemaScope ?? "scope")}\",\r\n" +
-                $"  \"keyProtected\": {(KeyProtected == null ? "null" : "\"" + Escape(KeyProtected) + "\"")},\r\n" +
-                $"  \"autoGenerateOnEnter\": \"{Escape(AutoGenerateOnEnter ?? "true")}\"\r\n" +
+                $"  \"provider\": {AiJson.Serialize(Provider ?? "anthropic")},\r\n" +
+                $"  \"model\": {AiJson.Serialize(Model ?? "")},\r\n" +
+                $"  \"schemaScope\": {AiJson.Serialize(SchemaScope ?? "scope")},\r\n" +
+                $"  \"keyProtected\": {AiJson.Serialize(protectedKey)},\r\n" +
+                $"  \"autoGenerateOnEnter\": {AiJson.Serialize(AutoGenerateOnEnter ?? "true")}\r\n" +
                 "}\r\n";
         }
 
@@ -64,57 +63,17 @@ namespace SqlBeaver.Ai
 
             try
             {
-                AiConfig cfg = CreateDefault();
-                byte[] bytes = Encoding.UTF8.GetBytes(json);
-
-                using (XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(
-                    bytes, XmlDictionaryReaderQuotas.Max))
-                {
-                    reader.Read(); // <root type="object">
-
-                    while (reader.Read())
-                    {
-                        if (reader.NodeType != XmlNodeType.Element)
-                            continue;
-
-                        string key = reader.Name;
-
-                        // keyProtected pode ser null no JSON: Element seguido de EndElement.
-                        if (!reader.Read())
-                            break;
-
-                        if (reader.NodeType != XmlNodeType.Text)
-                        {
-                            // valor null/vazio: keyProtected fica null
-                            if (key == "keyProtected")
-                                cfg.KeyProtected = null;
-                            continue;
-                        }
-
-                        string value = reader.Value;
-                        switch (key)
-                        {
-                            case "provider": cfg.Provider = value; break;
-                            case "model": cfg.Model = value; break;
-                            case "schemaScope": cfg.SchemaScope = value; break;
-                            case "keyProtected": cfg.KeyProtected = value; break;
-                            case "autoGenerateOnEnter": cfg.AutoGenerateOnEnter = value; break;
-                        }
-                    }
-                }
-
+                AiConfig cfg = AiJson.Deserialize<AiConfig>(json) ?? CreateDefault();
+                cfg.Provider = cfg.Provider ?? "anthropic";
+                cfg.Model = cfg.Model ?? "";
+                cfg.SchemaScope = cfg.SchemaScope ?? "scope";
+                cfg.AutoGenerateOnEnter = cfg.AutoGenerateOnEnter ?? "true";
                 return cfg;
             }
             catch
             {
                 return CreateDefault();
             }
-        }
-
-        private static string Escape(string value)
-        {
-            if (value == null) return "";
-            return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
     }
 }

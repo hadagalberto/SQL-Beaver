@@ -34,6 +34,7 @@ namespace SqlBeaver.Installer
         private static int Main(string[] args)
         {
             InitLog();
+            TemporaryVsix download = null;
             try
             {
                 Console.Title = "SQL Beaver — Instalador";
@@ -110,7 +111,9 @@ namespace SqlBeaver.Installer
 
                 // 2) Baixar o .vsix mais recente da release.
                 Info("Baixando a versão mais recente do GitHub…");
-                string vsix = DownloadLatestVsix();
+                download = new TemporaryVsix(Path.GetTempPath());
+                string vsix = download.FilePath;
+                DownloadLatestVsix(vsix);
                 Ok("Baixado: " + Path.GetFileName(vsix));
 
                 // 3) Desinstalar versão antiga (best-effort; ignora se não instalada).
@@ -159,6 +162,9 @@ namespace SqlBeaver.Installer
             }
             finally
             {
+                try { download?.Dispose(); }
+                catch (IOException ex) { Warn("Não consegui remover o download temporário (" + ex.Message + ")."); }
+                catch (UnauthorizedAccessException ex) { Warn("Não consegui remover o download temporário (" + ex.Message + ")."); }
                 try { _log?.Flush(); _log?.Dispose(); } catch { }
             }
         }
@@ -254,7 +260,7 @@ namespace SqlBeaver.Installer
         // Download da release
         // ─────────────────────────────────────────────────────────────────────
 
-        private static string DownloadLatestVsix()
+        private static void DownloadLatestVsix(string destination)
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
 
@@ -266,21 +272,16 @@ namespace SqlBeaver.Installer
                 json = wc.DownloadString(ReleaseApi);
             }
 
-            Match m = Regex.Match(json,
-                "\"browser_download_url\"\\s*:\\s*\"([^\"]+SqlBeaver-[^\"]+\\.vsix)\"",
-                RegexOptions.IgnoreCase);
-            if (!m.Success)
+            Uri url = ReleaseAsset.FindVsix(json, Repo);
+            if (url == null)
                 throw new Exception("A release mais recente não tem um .vsix anexado.");
 
-            string url = m.Groups[1].Value;
             Info("  URL: " + url);
-            string dest = Path.Combine(Path.GetTempPath(), "SqlBeaver-" + Path.GetRandomFileName() + ".vsix");
             using (var wc = new WebClient())
             {
                 wc.Headers.Add("User-Agent", "SqlBeaver-Installer");
-                wc.DownloadFile(url, dest);
+                wc.DownloadFile(url, destination);
             }
-            return dest;
         }
 
         // ─────────────────────────────────────────────────────────────────────

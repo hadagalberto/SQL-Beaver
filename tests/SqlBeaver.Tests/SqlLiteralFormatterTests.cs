@@ -108,5 +108,14 @@ namespace SqlBeaver.Tests
         {
             Assert.Equal("0x1A2B", SqlLiteralFormatter.Format("0x1A2B", typeof(byte[])));
         }
+
+        // Binary constants admit only ASCII hexadecimal digits after 0x.
+        // https://learn.microsoft.com/sql/t-sql/data-types/constants-transact-sql#binary-constants
+        [Theory]
+        [InlineData("0x", "0x")]
+        [InlineData("0x12; marker", "N'0x12; marker'")]
+        [InlineData("0x12'Z", "N'0x12''Z'")]
+        public void BinaryTypeDoesNotMakeNonHexTextExecutable(string display, string expected)
+            => Assert.Equal(expected, SqlLiteralFormatter.Format(display, typeof(byte[])));
     }
 }

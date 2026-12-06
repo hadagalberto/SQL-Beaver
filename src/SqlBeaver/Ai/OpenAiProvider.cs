@@ -67,7 +67,7 @@ namespace SqlBeaver.Ai
         {
             var resp = AiJson.Deserialize<ResponseBody>(responseJson);
             string text = resp?.Choices != null && resp.Choices.Length > 0
-                ? resp.Choices[0].Message?.Content
+                ? resp.Choices[0]?.Message?.Content
                 : null;
             if (string.IsNullOrEmpty(text))
                 throw new InvalidOperationException("resposta da IA sem conteúdo de texto");

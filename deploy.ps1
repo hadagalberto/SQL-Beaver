@@ -11,6 +11,21 @@ param([switch]$Install)
 
 $ErrorActionPreference = "Stop"
 
+function Invoke-SqlBeaverVsixInstaller($Executable, $Package) {
+    $installation = Start-Process -FilePath $Executable -ArgumentList ('"' + $Package + '"') -PassThru
+    try {
+        if (-not $installation.WaitForExit(600000)) {
+            $installation.Kill()
+            throw "VSIXInstaller excedeu o tempo limite de 10 minutos."
+        }
+        if ($installation.ExitCode -notin 0, 1001) {
+            throw "VSIXInstaller retornou código $($installation.ExitCode)."
+        }
+    } finally {
+        $installation.Dispose()
+    }
+}
+
 $vsix = Join-Path $PSScriptRoot "dist\SqlBeaver.vsix"
 if (-not (Test-Path $vsix)) {
     throw "dist\SqlBeaver.vsix não encontrado. Rode o build Release com o MSBuild do VS antes (ver README)."
@@ -61,8 +76,8 @@ if ($Install) {
                  Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $installer) { throw "VSIXInstaller.exe não encontrado junto ao Ssms.exe." }
     Write-Host "Instalando $vsix via $installer ..."
-    & $installer $vsix
-    Write-Host "Siga o instalador. Depois abra o SSMS e confira o painel Output > SQL Beaver."
+    Invoke-SqlBeaverVsixInstaller $installer $vsix
+    Write-Host "Abra o SSMS e confira o painel Output > SQL Beaver."
     exit 0
 }
 
