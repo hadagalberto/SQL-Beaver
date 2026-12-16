@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.IO;
+using Microsoft.SqlServer.TransactSql.ScriptDom;
 using SqlBeaver.Metadata;
 using SqlBeaver.Scripting;
 using Xunit;
@@ -70,11 +72,31 @@ namespace SqlBeaver.Tests
 
             // Names with spaces get bracketed
             Assert.Contains("[My Schema].[Order Details]", script);
-            // "Order" has no special chars — not bracketed
-            Assert.Contains("Order int NOT NULL", script);
+            // "Order" is a reserved keyword — bracketed, otherwise CREATE TABLE fails to parse
+            Assert.Contains("[Order] int NOT NULL", script);
+            Assert.Contains("PRIMARY KEY ([Order])", script);
             // "My Col" has a space — bracketed
             Assert.Contains("[My Col] nvarchar(50) NULL", script);
             Assert.Contains("PK_Order Details", script);
+        }
+
+        [Fact]
+        public void Build_ReservedKeywordColumns_ProducesParseableScript()
+        {
+            var columns = new List<ColumnEntry>
+            {
+                new ColumnEntry("Key",   "int",          false, true),
+                new ColumnEntry("User",  "nvarchar(50)", true,  false),
+                new ColumnEntry("Order", "int",          true,  false),
+            };
+
+            string script = TableScriptBuilder.Build("dbo", "Group", columns);
+
+            IList<ParseError> errors;
+            using (var reader = new StringReader(script))
+                new TSql160Parser(true).Parse(reader, out errors);
+
+            Assert.Empty(errors);
         }
     }
 }
