@@ -32,11 +32,10 @@ namespace SqlBeaver.Tests
         [Fact]
         public void NameNeedingBrackets_IsBracketed()
         {
-            // "Order" has no special chars so SqlIdentifier.Bracket leaves it as-is;
-            // "My Name" has a space so it gets bracketed.
+            // "Order" is a T-SQL reserved keyword and "My Name" has a space: both get bracketed.
             var cols = new List<ColumnEntry> { Col("Order"), Col("My Name") };
             string result = InsertFillBuilder.Build("Tabela", cols);
-            Assert.Contains("Order", result);
+            Assert.Contains("[Order]", result);
             Assert.Contains("[My Name]", result);
         }
 
