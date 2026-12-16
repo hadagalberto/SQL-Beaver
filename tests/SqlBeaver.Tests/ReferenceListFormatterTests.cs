@@ -7,6 +7,24 @@ namespace SqlBeaver.Tests
     public class ReferenceListFormatterTests
     {
         [Fact]
+        public void ReportMetadataCannotStartAnExecutableSqlLine()
+        {
+            // A T-SQL line comment ends at a line break. Names must stay on the comment line.
+            // https://learn.microsoft.com/sql/t-sql/language-elements/comment-transact-sql
+            var refs = new[] { new ReferenceListFormatter.ReferencedObject("dbo", "child\r\nlabel") };
+            string report = ReferenceListFormatter.Format("parent\nlabel", "synthetic", "db", refs);
+            Assert.Contains("-- Referências a 'parent label'", report);
+            Assert.Contains("-- [dbo].[child  label]", report);
+
+            var rows = new System.Collections.Generic.List<System.Tuple<string, string, string>>
+            {
+                System.Tuple.Create("dbo", "child\nlabel", "missing\rlabel"),
+            };
+            string invalidReport = InvalidObjectsService.FormatReport("server*/marker", "db/*marker", rows);
+            Assert.Contains("Servidor: server* /marker   Banco: db/ *marker", invalidReport);
+            Assert.Contains("-- dbo.child label → referência quebrada 'missing label'", invalidReport);
+        }
+        [Fact]
         public void Format_WithReferences_ContainsHeaderAndEntries()
         {
             var refs = new List<ReferenceListFormatter.ReferencedObject>

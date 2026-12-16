@@ -25,7 +25,7 @@ namespace SqlBeaver.Linting
         /// </summary>
         public static LintSettings Load(string json)
         {
-            if (string.IsNullOrWhiteSpace(json))
+            if (string.IsNullOrWhiteSpace(json) || !HasCompleteContainers(json))
                 return CreateDefault();
 
             try
@@ -36,13 +36,14 @@ namespace SqlBeaver.Linting
                 using (XmlDictionaryReader reader = JsonReaderWriterFactory.CreateJsonReader(
                     bytes, XmlDictionaryReaderQuotas.Max))
                 {
-                    reader.Read(); // <root>
+                    if (!reader.Read() || reader.GetAttribute("type") != "object")
+                        return settings;
 
                     while (reader.Read())
                     {
                         if (reader.NodeType != XmlNodeType.Element) continue;
 
-                        if (reader.Name == "disabledRules")
+                        if (reader.Depth == 1 && reader.Name == "disabledRules" && reader.GetAttribute("type") == "array")
                         {
                             // Array element — collect item children
                             var items = new List<string>();
@@ -56,7 +57,8 @@ namespace SqlBeaver.Linting
                                 sub.Read(); // <disabledRules>
                                 while (sub.Read())
                                 {
-                                    if (sub.NodeType == XmlNodeType.Element && sub.Name == "item")
+                                    if (sub.NodeType == XmlNodeType.Element && sub.Depth == 1 && sub.Name == "item" &&
+                                        sub.GetAttribute("type") == "string")
                                     {
                                         if (sub.Read() && sub.NodeType == XmlNodeType.Text)
                                             items.Add(sub.Value);
@@ -74,6 +76,46 @@ namespace SqlBeaver.Linting
             {
                 return CreateDefault();
             }
+        }
+
+        // O reader do .NET Framework aceita fechamento ausente e vírgulas finais.
+        // Verifica esses delimitadores antes de delegar a leitura dos valores ao reader.
+        private static bool HasCompleteContainers(string json)
+        {
+            int depth = 0;
+            bool inString = false;
+            char previous = '\0';
+
+            for (int i = 0; i < json.Length; i++)
+            {
+                char current = json[i];
+                if (inString)
+                {
+                    if (current == '\\') i++;
+                    else if (current == '"') inString = false;
+                    continue;
+                }
+                if (char.IsWhiteSpace(current)) continue;
+
+                switch (current)
+                {
+                    case '"':
+                        inString = true;
+                        break;
+                    case '{':
+                    case '[':
+                        depth++;
+                        break;
+                    case '}':
+                    case ']':
+                        if (previous == ',' || depth == 0) return false;
+                        depth--;
+                        break;
+                }
+                previous = current;
+            }
+
+            return !inString && depth == 0;
         }
     }
 }

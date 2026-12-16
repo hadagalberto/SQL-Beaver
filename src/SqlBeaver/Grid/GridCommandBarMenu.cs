@@ -313,16 +313,10 @@ namespace SqlBeaver.Grid
 
                 if (metadata == null) return new string[0];
 
-                // Strip brackets from tableRef for lookup
-                string stripped = tableRef.Trim('[', ']');
-                string schema = null;
-                string tname  = stripped;
-                int dot = stripped.LastIndexOf('.');
-                if (dot >= 0)
-                {
-                    schema = stripped.Substring(0, dot).Trim('[', ']');
-                    tname  = stripped.Substring(dot + 1).Trim('[', ']');
-                }
+                var target = TableNameHeuristic.ParseLocalTarget(tableRef);
+                if (target == null) return new string[0];
+                string schema = target.SchemaIdentifier?.Value;
+                string tname = target.BaseIdentifier.Value;
 
                 if (schema == null)
                     schema = metadata.ResolveUniqueSchema(tname);

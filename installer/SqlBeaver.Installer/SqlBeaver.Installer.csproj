@@ -12,8 +12,10 @@
 
   <ItemGroup>
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.IO.Compression.FileSystem" />
+    <InternalsVisibleTo Include="SqlBeaver.Tests" />
   </ItemGroup>
 
 </Project>

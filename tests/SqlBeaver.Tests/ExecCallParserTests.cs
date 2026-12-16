@@ -65,5 +65,16 @@ namespace SqlBeaver.Tests
             // EXEC('...') string form → not parseable for inlining
             Assert.Null(ExecCallParser.Parse("EXEC('SELECT 1')", 0));
         }
+
+        // OUTPUT is an argument suffix and writes back to the caller, unlike a variable containing
+        // the letters Output. https://learn.microsoft.com/sql/t-sql/language-elements/execute-transact-sql
+        [Fact]
+        public void VariableNamedOutputIsAnInputButOutputSuffixPreventsInlining()
+        {
+            var call = ExecCallParser.Parse("EXEC dbo.P @a = @Output", 0);
+            Assert.Equal("@Output", Assert.Single(call.Args).ValueText);
+            Assert.Null(ExecCallParser.Parse("EXEC dbo.P @a = @Output OUTPUT", 0));
+            Assert.Null(ExecCallParser.Parse("EXEC remoteDb.dbo.P @a = 1", 0));
+        }
     }
 }

@@ -30,7 +30,7 @@ namespace SqlBeaver.Scripting
                 return "'" + displayValue.Replace("'", "''") + "'";
 
             if (clrType == typeof(byte[]) &&
-                displayValue.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                IsBinaryLiteral(displayValue))
                 return displayValue;
 
             return QuoteString(displayValue);
@@ -38,5 +38,17 @@ namespace SqlBeaver.Scripting
 
         private static string QuoteString(string value)
             => "N'" + value.Replace("'", "''") + "'";
+
+        private static bool IsBinaryLiteral(string value)
+        {
+            if (!value.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            for (int i = 2; i < value.Length; i++)
+                if (!Uri.IsHexDigit(value[i]))
+                    return false;
+
+            return true;
+        }
     }
 }

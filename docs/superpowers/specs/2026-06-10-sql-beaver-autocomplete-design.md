@@ -1,5 +1,9 @@
 # SQL Beaver — Autocomplete de Tabelas/Schemas para SSMS (Design v1)
 
+> Registro hist?rico do desenho desta vers?o. Consulte o
+> [README atual](../../../README.md) para uso e o
+> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+
 **Data:** 2026-06-10
 **Status:** Aprovado em brainstorming, aguardando plano de implementação
 
@@ -46,16 +50,9 @@ Solution C# com dois projetos:
    - Cache frio → dispara carga em background e retorna vazio nessa tecla; teclas seguintes encontram o cache quente. Nunca bloqueia a digitação.
 5. Itens entram na lista nativa do editor com ícones distintos (tabela/schema); o editor cuida de filtragem e ordenação.
 
-Query de metadata:
-
-```sql
-SELECT s.name AS [schema], t.name AS [table]
-FROM sys.tables t
-JOIN sys.schemas s ON s.schema_id = t.schema_id;
-SELECT name FROM sys.schemas WHERE schema_id < 16384; -- exclui schemas internos de roles
-```
-
-(Command timeout: 5 s.)
+O desenho inicial lia tabelas e schemas de `sys.tables` e `sys.schemas` com
+limite de 5 segundos. Consulte a [fonte de metadados](../../../src/SqlBeaver/Metadata/SqlMetadataSource.cs)
+para as consultas e os limites atuais.
 
 ## Tratamento de erros
 

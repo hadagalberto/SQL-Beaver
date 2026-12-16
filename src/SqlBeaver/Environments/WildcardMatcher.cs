@@ -1,5 +1,4 @@
 using System;
-using System.Text.RegularExpressions;
 
 namespace SqlBeaver.Environments
 {
@@ -16,14 +15,36 @@ namespace SqlBeaver.Environments
             if (value == null || pattern == null)
                 return false;
 
-            // Traduz o glob para regex: escapa o padrão, depois restaura * e ?
-            string regexPattern = "^" +
-                Regex.Escape(pattern)
-                     .Replace(@"\*", ".*")
-                     .Replace(@"\?", ".") +
-                "$";
+            int input = 0, glob = 0;
+            int lastStar = -1, retryInput = 0;
+            while (input < value.Length)
+            {
+                if (glob < pattern.Length && pattern[glob] == '*')
+                {
+                    lastStar = glob++;
+                    retryInput = input;
+                }
+                else if (glob < pattern.Length && (pattern[glob] == '?' ||
+                    char.ToUpperInvariant(pattern[glob]) == char.ToUpperInvariant(value[input])))
+                {
+                    glob++;
+                    input++;
+                }
+                else if (lastStar >= 0)
+                {
+                    // Let the most recent star consume one more character and retry the suffix.
+                    glob = lastStar + 1;
+                    input = ++retryInput;
+                }
+                else
+                {
+                    return false;
+                }
+            }
 
-            return Regex.IsMatch(value, regexPattern, RegexOptions.IgnoreCase | RegexOptions.Singleline);
+            while (glob < pattern.Length && pattern[glob] == '*')
+                glob++;
+            return glob == pattern.Length;
         }
     }
 }

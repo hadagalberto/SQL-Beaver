@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
@@ -70,7 +71,7 @@ namespace SqlBeaver.Session
                     var file = (SessionIndexFile)serializer.ReadObject(reader);
                     if (file?.Entries == null)
                         return Array.Empty<SessionEntry>();
-                    return file.Entries;
+                    return file.Entries.Where(entry => entry != null).ToArray();
                 }
             }
             catch
@@ -124,13 +125,12 @@ namespace SqlBeaver.Session
                 list.Add(entry);
             }
 
-            // Sort descending by SavedAt, cap at MaxEntries
-            list.Sort((a, b) => string.Compare(b.SavedAt ?? "", a.SavedAt ?? "", StringComparison.Ordinal));
-
-            if (list.Count > MaxEntries)
-                list = list.Take(MaxEntries).ToList();
-
-            return list;
+            return list.OrderByDescending(item => ParseSavedAt(item.SavedAt)).Take(MaxEntries).ToList();
         }
+
+        private static DateTimeOffset ParseSavedAt(string savedAt)
+            => DateTimeOffset.TryParse(savedAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var timestamp)
+                ? timestamp
+                : DateTimeOffset.MinValue;
     }
 }

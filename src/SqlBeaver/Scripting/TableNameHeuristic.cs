@@ -1,50 +1,62 @@
-using System;
-using System.Text.RegularExpressions;
+using System.IO;
+using System.Linq;
+using Microsoft.SqlServer.TransactSql.ScriptDom;
 
 namespace SqlBeaver.Scripting
 {
-    /// <summary>
-    /// Tenta extrair o nome da primeira tabela alvo de um SELECT FROM na query SQL.
-    /// Strip de comentários é feito antes da busca.
-    /// </summary>
+    /// <summary>Tenta extrair a primeira referência de tabela após FROM.</summary>
     public static class TableNameHeuristic
     {
-        // Matches a table reference: optionally schema-qualified, up to 3 parts
-        // Each part: [bracketed] or plain identifier
-        private static readonly Regex TableRefPattern = new Regex(
-            @"\bFROM\s+" +
-            @"((?:\[[^\]]+\]|[A-Za-z_]\w*)(?:\s*\.\s*(?:\[[^\]]+\]|[A-Za-z_]\w*)){0,2})",
-            RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
         public static string TryExtract(string query)
         {
-            if (query == null)
+            if (string.IsNullOrWhiteSpace(query))
                 return null;
 
-            string stripped = StripComments(query);
+            var parser = new TSql170Parser(initialQuotedIdentifiers: true);
+            using (var reader = new StringReader(query))
+            {
+                var script = parser.Parse(reader, out var errors);
+                if (errors.Count != 0)
+                    return null;
 
-            var match = TableRefPattern.Match(stripped);
-            if (!match.Success)
-                return null;
-
-            // Collapse any internal whitespace (e.g. "dbo . Pessoas" → "dbo.Pessoas")
-            // and return the reference exactly as written (preserving brackets).
-            string tableRef = match.Groups[1].Value;
-            tableRef = Regex.Replace(tableRef, @"\s*\.\s*", ".");
-
-            return tableRef;
+                var visitor = new FirstFromTableVisitor();
+                script.Accept(visitor);
+                SchemaObjectName target = visitor.Target;
+                if (target == null || target.Identifiers.Any(part => part.FragmentLength == 0))
+                    return null;
+                return string.Join(".", target.Identifiers.Select(part => query.Substring(part.StartOffset, part.FragmentLength)));
+            }
         }
 
-        private static string StripComments(string sql)
+        internal static SchemaObjectName ParseLocalTarget(string tableRef)
         {
-            // Strip line comments first: -- to EOL. Must happen before block-comment strip
-            // so that a /* inside a -- comment (e.g. "-- note /*") does not eat subsequent lines.
-            sql = Regex.Replace(sql, @"--[^\r\n]*", " ");
+            if (string.IsNullOrWhiteSpace(tableRef))
+                return null;
 
-            // Strip block comments /* ... */ (non-greedy; handle unclosed by going to end)
-            sql = Regex.Replace(sql, @"/\*.*?(\*/|$)", " ", RegexOptions.Singleline);
+            using (var reader = new StringReader(tableRef))
+            {
+                var parser = new TSql170Parser(initialQuotedIdentifiers: true);
+                SchemaObjectName name = parser.ParseSchemaObjectName(reader, out var errors);
+                return errors.Count == 0 && name?.Identifiers.Count <= 2 ? name : null;
+            }
+        }
 
-            return sql;
+        private sealed class FirstFromTableVisitor : TSqlFragmentVisitor
+        {
+            internal SchemaObjectName Target { get; private set; }
+
+            public override void ExplicitVisit(FromClause node)
+            {
+                TableReference reference = node.TableReferences.FirstOrDefault();
+                while (reference is JoinTableReference join)
+                    reference = join.FirstTableReference;
+
+                if (reference is NamedTableReference named &&
+                    (Target == null || named.SchemaObject.StartOffset < Target.StartOffset))
+                    Target = named.SchemaObject;
+
+                base.ExplicitVisit(node);
+            }
         }
     }
 }

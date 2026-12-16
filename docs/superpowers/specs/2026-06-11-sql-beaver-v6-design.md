@@ -1,5 +1,9 @@
 # SQL Beaver v6 — AI completion com provider e chave do usuário (Design)
 
+> Registro hist?rico do desenho desta vers?o. Consulte o
+> [README atual](../../../README.md) para uso e o
+> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+
 **Data:** 2026-06-11
 **Base:** v1–v5 entregues (1.2.0). 663 testes.
 **Pedido:** "AI completion com o usuário escolhendo o provider da API e fornecendo a chave."
@@ -35,15 +39,8 @@ mesmo padrão de JSON já usado no projeto, sem dependência nova. As classes de
 MEF (rodam no contexto de comando/package), então referenciar esses tipos é seguro.
 
 ### `IAiProvider` (abstração)
-```csharp
-public sealed class AiRequest { public string System; public string User; public int MaxTokens; }
-public sealed class AiResult { public bool Ok; public string Text; public string Error; }
-public interface IAiProvider {
-    string Id { get; }                 // "anthropic" | "openai" | "gemini"
-    string DefaultModel { get; }
-    Task<AiResult> CompleteAsync(AiRequest req, string model, string apiKey, CancellationToken ct);
-}
-```
+A interface [IAiProvider](../../../src/SqlBeaver/Ai/IAiProvider.cs) reúne o
+identificador, o modelo padrão e a execução assíncrona com cancelamento.
 
 ### Providers (TDD nas partes puras: montar corpo + extrair texto)
 Cada provider expõe métodos PUROS testáveis: `BuildRequestBody(req, model)` → json string, e
@@ -59,8 +56,9 @@ Cada provider expõe métodos PUROS testáveis: `BuildRequestBody(req, model)` �
   - POST `https://api.openai.com/v1/chat/completions`; header `Authorization: Bearer KEY`.
   - body `{ "model", "messages":[{"role":"system",...},{"role":"user",...}], "max_tokens" }`.
   - resposta: `choices[0].message.content`.
-- **GeminiProvider** (`DefaultModel = "gemini-1.5-pro"`):
-  - POST `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key=KEY`.
+- **GeminiProvider**:
+  - POST para o modelo no endpoint `generateContent`. A implementação atual
+    codifica o nome do modelo e envia a chave no header `x-goog-api-key`.
   - body `{ "systemInstruction":{"parts":[{"text":SYS}]}, "contents":[{"role":"user","parts":[{"text":USER}]}],
     "generationConfig":{"maxOutputTokens":N} }`.
   - resposta: `candidates[0].content.parts[0].text`.
@@ -71,11 +69,8 @@ TDD ~3 por provider (body contém model/mensagens; extrai texto de uma resposta 
 vira mensagem). Os modelos de DataContract das respostas capturam só os campos necessários.
 
 ### `AiPromptBuilder` (puro, TDD ~8)
-```csharp
-public static (string System, string User) BuildGenerateFromComment(string comentario, string schemaContext);
-public static (string System, string User) BuildExplain(string sql, string schemaContext);
-public static (string System, string User) BuildOptimize(string sql, string schemaContext);
-```
+Veja [AiPromptBuilder](../../../src/SqlBeaver/Ai/AiPromptBuilder.cs) para as
+assinaturas e os prompts de geração, explicação e otimização.
 - System (gerar): "Você é um especialista em T-SQL (Microsoft SQL Server). Gere SOMENTE SQL válido para
   SQL Server. Responda apenas com o SQL — sem explicações, sem cercas ```sql```." User: o comentário +
   o `schemaContext` quando houver.
@@ -85,20 +80,15 @@ public static (string System, string User) BuildOptimize(string sql, string sche
   comentário sem o `--` (limpo).
 
 ### `AiSchemaContext` (puro, TDD ~5)
-```csharp
-/// <summary>Renderiza as tabelas do escopo (colunas + tipos + PK) como texto compacto para o prompt.
-/// Vazio quando scope vazio ou nível "none". Nível "all" usa todas as Tables do metadata (cap ~60).</summary>
-public static string Render(IReadOnlyList<TableRef> scope, DbMetadata metadata, AiSchemaScope level);
-```
+Veja [AiSchemaContext](../../../src/SqlBeaver/Ai/AiSchemaContext.cs) para os
+níveis de contexto e limites atuais.
 Formato: `Tabela: Cadastro.Pessoas (IdPessoa int PK, Nome varchar(250), CPFCNPJ varchar(14), ...)`.
 `AiSchemaScope { Scope, None, All }`. Tests: scope renderiza colunas+PK; none → vazio; all cap; tabela
 sem colunas no cache → só o nome; múltiplas tabelas.
 
 ### `AiSecretProtector` (DPAPI, TDD ~3 — roundtrip real)
-```csharp
-public static string Protect(string plaintext);    // base64 do blob DPAPI; null/empty → null
-public static string Unprotect(string protectedB64); // texto; inválido → null (não lança)
-```
+Veja [AiSecretProtector](../../../src/SqlBeaver/Ai/AiSecretProtector.cs) para a
+proteção da chave.
 `System.Security.Cryptography.ProtectedData`, escopo CurrentUser. Tests: roundtrip; null→null;
 base64 inválido → null sem lançar.
 

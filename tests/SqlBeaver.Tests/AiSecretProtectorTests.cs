@@ -8,7 +8,7 @@ namespace SqlBeaver.Tests
         [Fact]
         public void Roundtrip_PreservesValue()
         {
-            const string secret = "sk-ant-EXEMPLO-1234567890";
+            string secret = "sk-ant-" + new string('0', 24);
             string protectedB64 = AiSecretProtector.Protect(secret);
 
             Assert.NotNull(protectedB64);

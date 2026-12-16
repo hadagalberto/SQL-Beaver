@@ -18,27 +18,12 @@ namespace SqlBeaver.Scripting
             if (data.Rows.Count == 0)
                 return string.Empty;
 
-            bool hasPk = pkColumns != null && pkColumns.Count > 0;
+            IReadOnlyList<int> pkIndexes = data.ResolvePrimaryKey(pkColumns);
+            bool hasPk = pkIndexes.Count > 0;
+            if (data.Columns.Count == 0 || pkIndexes.Count == data.Columns.Count)
+                return string.Empty;
 
-            // Identify PK column indexes (case-insensitive)
-            var pkIndexes = new System.Collections.Generic.HashSet<int>();
-            if (hasPk)
-            {
-                for (int c = 0; c < data.Columns.Count; c++)
-                {
-                    foreach (string pk in pkColumns)
-                    {
-                        if (string.Equals(data.Columns[c].Name, pk, StringComparison.OrdinalIgnoreCase))
-                        {
-                            pkIndexes.Add(c);
-                            break;
-                        }
-                    }
-                }
-                // PK known but none of its columns exist in this grid projection → treat as unresolved
-                if (pkIndexes.Count == 0)
-                    hasPk = false;
-            }
+            var keyIndexes = new HashSet<int>(pkIndexes);
 
             var sb = new StringBuilder();
 
@@ -54,7 +39,7 @@ namespace SqlBeaver.Scripting
                 bool firstSet = true;
                 for (int c = 0; c < data.Columns.Count; c++)
                 {
-                    if (hasPk && pkIndexes.Contains(c)) continue;
+                    if (keyIndexes.Contains(c)) continue;
 
                     if (!firstSet) sb.Append(", ");
                     firstSet = false;

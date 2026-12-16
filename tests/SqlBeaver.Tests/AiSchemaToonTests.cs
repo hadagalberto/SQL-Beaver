@@ -66,6 +66,24 @@ namespace SqlBeaver.Tests
             Assert.DoesNotContain("Financeiro,Debitos", toon);
         }
 
+        [Theory]
+        [InlineData("none", false, false)]
+        [InlineData("scope", true, false)]
+        [InlineData("all", true, true)]
+        public void GenerationPromptIncludesOnlyAuthorizedSchema(string configuredScope, bool people, bool debts)
+        {
+            // README schema consent applies even if the cache has unrelated financial metadata.
+            const string query = "-- listar pessoas\r\nSELECT p.Nome FROM Cadastro.Pessoas AS p;";
+            var level = AiConfigResolver.NormalizeScope(configuredScope);
+            string schema = AiSchemaToon.EncodeForStatement(level, BuildMetadata(), query, query.IndexOf("p.Nome"));
+            var prompt = AiPromptBuilder.BuildGenerateFromComment("-- listar pessoas", schema, query);
+
+            Assert.Equal(people, prompt.User.Contains("Cadastro,Pessoas,IdPessoa,int,1"));
+            Assert.Equal(debts, prompt.User.Contains("Financeiro,Debitos,Valor"));
+            if (level == AiSchemaScope.None)
+                Assert.DoesNotContain("Schema do banco", prompt.User);
+        }
+
         [Fact]
         public void Esc_QuotesAndEscapes()
         {

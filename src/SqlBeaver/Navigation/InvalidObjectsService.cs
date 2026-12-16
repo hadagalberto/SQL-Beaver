@@ -6,6 +6,7 @@ using Microsoft.VisualStudio.Shell;
 using SqlBeaver.Connection;
 using SqlBeaver.Diagnostics;
 using SqlBeaver.Metadata;
+using SqlBeaver.Scripting;
 
 namespace SqlBeaver.Navigation
 {
@@ -88,12 +89,13 @@ namespace SqlBeaver.Navigation
             });
         }
 
-        private static string FormatReport(
+        internal static string FormatReport(
             string server, string database, List<Tuple<string, string, string>> rows)
         {
             var sb = new StringBuilder();
             sb.AppendLine("/* SQL Beaver — Objetos inválidos");
-            sb.AppendLine("   Servidor: " + (server ?? "") + "   Banco: " + (database ?? ""));
+            sb.AppendLine("   Servidor: " + SqlComment.EscapeBlockText(server ?? "") +
+                "   Banco: " + SqlComment.EscapeBlockText(database ?? ""));
             if (rows.Count == 0)
                 sb.AppendLine("   nenhuma referência quebrada encontrada");
             else
@@ -103,7 +105,7 @@ namespace SqlBeaver.Navigation
             foreach (Tuple<string, string, string> r in rows)
             {
                 string schema = string.IsNullOrEmpty(r.Item1) ? "" : r.Item1 + ".";
-                sb.AppendLine("-- " + schema + r.Item2 + " → referência quebrada '" + r.Item3 + "'");
+                sb.AppendLine("-- " + SqlComment.EscapeLineText(schema + r.Item2 + " → referência quebrada '" + r.Item3 + "'"));
             }
 
             return sb.ToString();

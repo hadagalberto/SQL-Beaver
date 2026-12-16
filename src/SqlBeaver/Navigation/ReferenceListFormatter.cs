@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using SqlBeaver.Scripting;
 
 namespace SqlBeaver.Navigation
 {
@@ -25,11 +26,11 @@ namespace SqlBeaver.Navigation
             IReadOnlyList<ReferencedObject> references)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("-- Referências a '" + objectName + "' em [" + server + "].[" + database + "]");
+            sb.AppendLine("-- " + SqlComment.EscapeLineText("Referências a '" + objectName + "' em [" + server + "].[" + database + "]"));
             sb.AppendLine("-- " + references.Count + " objeto(s):");
             foreach (ReferencedObject r in references)
             {
-                sb.AppendLine("-- [" + r.Schema + "].[" + r.Name + "]");
+                sb.AppendLine("-- " + SqlComment.EscapeLineText("[" + r.Schema + "].[" + r.Name + "]"));
             }
             return sb.ToString();
         }

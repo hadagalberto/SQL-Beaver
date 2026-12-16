@@ -62,24 +62,37 @@ namespace SqlBeaver.Ai
 
             lock (_lock)
             {
-                if (!string.IsNullOrEmpty(plaintextKeyOrNull))
-                {
-                    cfg.KeyProtected = AiSecretProtector.Protect(plaintextKeyOrNull);
-                }
-                // plaintextKey == null → mantém cfg.KeyProtected como veio (chave preservada).
-
                 try
                 {
-                    Directory.CreateDirectory(BaseDir);
-                    AtomicWrite(ConfigPath, cfg.Serialize());
+                    Persist(cfg, plaintextKeyOrNull, AiSecretProtector.Protect, json =>
+                    {
+                        Directory.CreateDirectory(BaseDir);
+                        AtomicWrite(ConfigPath, json);
+                    });
                     _cached = cfg;
                     Log.Info("AiConfigStore: configuração de IA salva.");
                 }
                 catch (Exception ex)
                 {
                     Log.Error("AiConfigStore: falha ao salvar ai.json", ex);
+                    throw;
                 }
             }
+        }
+
+        internal static void Persist(AiConfig cfg, string plaintextKeyOrNull,
+            Func<string, string> protect, Action<string> write)
+        {
+            string protectedKey = cfg.KeyProtected;
+            if (!string.IsNullOrEmpty(plaintextKeyOrNull))
+            {
+                protectedKey = protect(plaintextKeyOrNull);
+                if (string.IsNullOrEmpty(protectedKey))
+                    throw new InvalidOperationException("Não foi possível proteger a chave de API.");
+            }
+
+            write(cfg.Serialize(protectedKey));
+            cfg.KeyProtected = protectedKey;
         }
 
         /// <summary>Chave de API em texto puro (descriptografada) ou null.</summary>

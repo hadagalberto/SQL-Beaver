@@ -8,6 +8,7 @@ using SqlBeaver.Analysis;
 using SqlBeaver.Completion;
 using SqlBeaver.Connection;
 using SqlBeaver.Diagnostics;
+using SqlBeaver.Editing;
 using SqlBeaver.Metadata;
 using SqlBeaver.Navigation;
 
@@ -381,7 +382,8 @@ namespace SqlBeaver.Refactoring
             try
             {
                 var dte = Package.GetGlobalService(typeof(DTE)) as DTE2;
-                var doc = dte?.ActiveDocument?.Object("TextDocument") as TextDocument;
+                var activeDocument = dte?.ActiveDocument;
+                var doc = activeDocument?.Object("TextDocument") as TextDocument;
                 if (doc == null) { ShowStatus(label + ": nenhum documento ativo."); return; }
 
                 string text = doc.StartPoint.CreateEditPoint().GetText(doc.EndPoint);
@@ -440,7 +442,7 @@ namespace SqlBeaver.Refactoring
                         _ = ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
                         {
                             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                            ApplyInlineEdit(label, spanStart, spanLen, replacement);
+                            ApplyInlineEdit(label, activeDocument, text, spanStart, spanLen, replacement);
                         });
                     }
                     catch (Exception ex)
@@ -461,18 +463,19 @@ namespace SqlBeaver.Refactoring
             }
         }
 
-        private static void ApplyInlineEdit(string label, int spanStart, int spanLen, string replacement)
+        private static void ApplyInlineEdit(string label, Document originalDocument, string originalText,
+            int spanStart, int spanLen, string replacement)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             try
             {
                 var dte = Package.GetGlobalService(typeof(DTE)) as DTE2;
-                var doc = dte?.ActiveDocument?.Object("TextDocument") as TextDocument;
+                var currentDocument = dte?.ActiveDocument;
+                var doc = currentDocument?.Object("TextDocument") as TextDocument;
                 if (doc == null) { ShowStatus(label + ": nenhum documento ativo."); return; }
 
-                // Re-read current text to compute line/col against the live buffer.
                 string text = doc.StartPoint.CreateEditPoint().GetText(doc.EndPoint);
-                if (spanStart < 0 || spanStart + spanLen > text.Length)
+                if (!EditorSnapshot.CanApply(originalDocument, originalText, currentDocument, text))
                 {
                     ShowStatus(label + ": o documento mudou — refaça a operação.");
                     return;

@@ -176,7 +176,7 @@ namespace SqlBeaver.Ai
 
             // ── Events ────────────────────────────────────────────────────────
             _cboProvider.SelectedIndexChanged += OnProviderChanged;
-            _btnTest.Click  += OnTestConnection;
+            _btnTest.Click  += (_, _) => _ = TestConnectionAsync();
             _btnSave.Click  += OnSave;
 
             Load += (s, e) => InitFromConfig(cfg);
@@ -262,7 +262,7 @@ namespace SqlBeaver.Ai
 
         // ── Testar conexão ────────────────────────────────────────────────────
 
-        private async void OnTestConnection(object sender, EventArgs e)
+        private async Task TestConnectionAsync()
         {
             try
             {

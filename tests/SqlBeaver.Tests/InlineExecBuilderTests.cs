@@ -57,6 +57,32 @@ namespace SqlBeaver.Tests
             Assert.Contains("DECLARE @x int = 42;", result);
         }
 
+        // EXEC supports positional parameters before named arguments and DEFAULT uses the
+        // declaration's default value. https://learn.microsoft.com/sql/t-sql/language-elements/execute-transact-sql
+        [Fact]
+        public void PositionalAndNamedArgumentsAndExplicitDefaultPreserveTheirValues()
+        {
+            var call = ExecCallParser.Parse("EXEC dbo.P 7, @c = 9, @b = DEFAULT;", 0);
+            var proc = Proc("SELECT @a, @b, @c;", false,
+                new ProcParameter("@a", "int", null, false),
+                new ProcParameter("@b", "int", "42", false),
+                new ProcParameter("@c", "int", null, false));
+
+            string result = InlineExecBuilder.Build(call, proc);
+            Assert.Contains("DECLARE @a int = 7;", result);
+            Assert.Contains("DECLARE @b int = 42;", result);
+            Assert.Contains("DECLARE @c int = 9;", result);
+        }
+
+        [Fact]
+        public void DelimitedProcedureNameCannotStartANewLineInTheHeader()
+        {
+            // Delimited SQL identifiers may contain a newline. The generated header is one comment line.
+            var call = new ExecCall("dbo", "name\r\nmarker", new ExecArg[0], 0, 0);
+            Assert.Equal("-- inline de dbo.name  marker\r\nSELECT 1;",
+                InlineExecBuilder.Build(call, Proc("SELECT 1;", false)));
+        }
+
         [Fact]
         public void ReturnWarning_Prepended()
         {

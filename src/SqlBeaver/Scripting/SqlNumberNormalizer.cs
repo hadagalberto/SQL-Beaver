@@ -17,12 +17,14 @@ namespace SqlBeaver.Scripting
             // sem vírgula: invariante (ponto decimal, expoente permitido p/ float/real)
             if (display.IndexOf(',') < 0)
             {
-                if (decimal.TryParse(display, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal invariant))
+                bool parsedDecimal = decimal.TryParse(display, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal invariant);
+                if (parsedDecimal && invariant != 0)
                     return invariant.ToString(CultureInfo.InvariantCulture);
-                // double cobre expoentes além do alcance de decimal
-                if (double.TryParse(display, NumberStyles.Float, CultureInfo.InvariantCulture, out double dbl))
+                // double também cobre expoentes pequenos que decimal arredonda para zero.
+                if (double.TryParse(display, NumberStyles.Float, CultureInfo.InvariantCulture, out double dbl) &&
+                    !double.IsNaN(dbl) && !double.IsInfinity(dbl) && (!parsedDecimal || dbl != 0))
                     return dbl.ToString("R", CultureInfo.InvariantCulture);
-                return null;
+                return parsedDecimal ? invariant.ToString(CultureInfo.InvariantCulture) : null;
             }
 
             // com vírgula: pt-BR (vírgula decimal, ponto de milhar)

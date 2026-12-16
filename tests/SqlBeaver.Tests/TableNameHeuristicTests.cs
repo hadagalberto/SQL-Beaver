@@ -38,5 +38,26 @@ namespace SqlBeaver.Tests
             // If behavior changes this test will catch it.
             Assert.Equal("dbo.X", TableNameHeuristic.TryExtract("SELECT * FROM (SELECT a FROM dbo.X) t"));
         }
+
+        // SQL Server treats ]] as part of a bracketed identifier and allows nested comments.
+        // https://learn.microsoft.com/sql/relational-databases/databases/database-identifiers
+        [Theory]
+        [InlineData("SELECT 'FROM dbo.Decoy' FROM dbo.Items", "dbo.Items")]
+        [InlineData("SELECT TRIM('x' FROM Name) FROM dbo.Items", "dbo.Items")]
+        [InlineData("SELECT 'abc--def' FROM [a . b] . [x]]y]", "[a . b].[x]]y]")]
+        [InlineData("/* outer /* inner */ FROM dbo.Decoy */ SELECT * FROM dbo.Items", "dbo.Items")]
+        [InlineData("SELECT * FROM [Remote].[App].[dbo].[Items]", "[Remote].[App].[dbo].[Items]")]
+        [InlineData("SELECT * FROM dbo.ReportRows()", null)]
+        public void ExtractsExecutableTableReferencesWithoutChangingIdentifiers(string query, string expected)
+            => Assert.Equal(expected, TableNameHeuristic.TryExtract(query));
+
+        [Fact]
+        public void PrimaryKeyLookupDoesNotSplitDelimitedNamesOrResolveRemoteTargetsAsLocal()
+        {
+            var target = TableNameHeuristic.ParseLocalTarget("[a.b].[x]]y]");
+            Assert.Equal("a.b", target.SchemaIdentifier.Value);
+            Assert.Equal("x]y", target.BaseIdentifier.Value);
+            Assert.Null(TableNameHeuristic.ParseLocalTarget("otherDb.dbo.Items"));
+        }
     }
 }

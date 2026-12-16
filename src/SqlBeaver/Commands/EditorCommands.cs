@@ -4,9 +4,11 @@ using EnvDTE80;
 using Microsoft.VisualStudio.Shell;
 using SqlBeaver.Analysis;
 using SqlBeaver.Diagnostics;
+using SqlBeaver.Editing;
 using SqlBeaver.Environments;
 using SqlBeaver.Navigation;
 using SqlBeaver.Refactoring;
+using SqlBeaver.Scripting;
 using SqlBeaver.Session;
 
 namespace SqlBeaver.Commands
@@ -626,16 +628,21 @@ namespace SqlBeaver.Commands
             try
             {
                 ThreadHelper.ThrowIfNotOnUIThread();
-                if (!Ai.AiConfigStore.IsConfigured())
+                Ai.AiConfig cfg = Ai.AiConfigStore.Load();
+                string apiKey = Ai.AiSecretProtector.Unprotect(cfg.KeyProtected);
+                if (string.IsNullOrEmpty(cfg.Provider) || string.IsNullOrEmpty(apiKey))
                 { ShowStatus("configure a IA em Tools > SQL Beaver > IA (configuração)…"); return; }
 
                 if (AiBusy) { ShowStatus("IA: geração em andamento — aguarde."); return; }
 
                 var dte = Package.GetGlobalService(typeof(DTE)) as DTE2;
-                var doc = dte?.ActiveDocument?.Object("TextDocument") as TextDocument;
+                var activeDocument = dte?.ActiveDocument;
+                var doc = activeDocument?.Object("TextDocument") as TextDocument;
                 if (doc == null) { ShowStatus("IA: nenhum documento ativo."); return; }
 
+                string originalText = doc.StartPoint.CreateEditPoint().GetText(doc.EndPoint);
                 TextSelection sel = doc.Selection;
+                int caretOffset = doc.StartPoint.CreateEditPoint().GetText(sel.ActivePoint).Length;
                 string selectionText = sel?.Text ?? string.Empty;
                 bool hasSelection = !string.IsNullOrWhiteSpace(selectionText);
 
@@ -671,13 +678,16 @@ namespace SqlBeaver.Commands
                         return;
                     }
                     // Sem seleção: script inteiro vira contexto (a IA gera coerente com o existente).
-                    existingSql = doc.StartPoint.CreateEditPoint().GetText(doc.EndPoint);
+                    existingSql = originalText;
                     rewrite = false;
                 }
 
                 // Conexão capturada na UI thread (null quando não há janela conectada).
-                bool hasConn = TryGetConnectionInfo(out string server, out string database,
-                    out Metadata.MetadataRequest request);
+                Ai.AiSchemaScope level = Ai.AiConfigResolver.NormalizeScope(cfg.SchemaScope);
+                string server = null, database = null;
+                Metadata.MetadataRequest request = null;
+                bool hasConn = level != Ai.AiSchemaScope.None &&
+                    TryGetConnectionInfo(out server, out database, out request);
 
                 AiBusy = true;
                 ShowStatus("aguardando o schema do banco…");
@@ -692,12 +702,11 @@ namespace SqlBeaver.Commands
                             ? await WaitMetadataAsync(server, database, request, 15000)
                             : null;
 
-                        // EncodeFull é puro — schema COMPLETO para a geração (sem escopo ainda).
-                        string schema = md != null ? Ai.AiSchemaToon.EncodeFull(md) : "";
+                        string schema = Ai.AiSchemaToon.EncodeForStatement(level, md, originalText, caretOffset);
                         Ai.AiPrompt prompt = Ai.AiPromptBuilder.BuildGenerateFromComment(comment, schema, existingSql, rewrite);
 
                         ShowStatus("consultando a IA…");
-                        Ai.AiResult result = await CallAiAsync(prompt);
+                        Ai.AiResult result = await CallAiAsync(prompt, cfg, apiKey);
 
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                         if (result == null || !result.Ok)
@@ -711,7 +720,14 @@ namespace SqlBeaver.Commands
                         if (!Ai.ResponseSqlCleaner.LooksLikeSql(sql))
                         {
                             ShowStatus("IA não retornou um script SQL — detalhe melhor o comentário e tente de novo.");
-                            Log.Info("IA gerar SQL: resposta não reconhecida como SQL: " + sql);
+                            return;
+                        }
+
+                        var current = dte.ActiveDocument;
+                        if (!EditorSnapshot.CanApply(activeDocument, originalText, current,
+                            ReferenceEquals(activeDocument, current) ? doc.StartPoint.CreateEditPoint().GetText(doc.EndPoint) : null))
+                        {
+                            ShowStatus("IA: o documento ativo mudou — refaça a operação.");
                             return;
                         }
 
@@ -776,7 +792,9 @@ namespace SqlBeaver.Commands
             try
             {
                 ThreadHelper.ThrowIfNotOnUIThread();
-                if (!Ai.AiConfigStore.IsConfigured())
+                Ai.AiConfig cfg = Ai.AiConfigStore.Load();
+                string apiKey = Ai.AiSecretProtector.Unprotect(cfg.KeyProtected);
+                if (string.IsNullOrEmpty(cfg.Provider) || string.IsNullOrEmpty(apiKey))
                 { ShowStatus("configure a IA em Tools > SQL Beaver > IA (configuração)…"); return; }
 
                 var dte = Package.GetGlobalService(typeof(DTE)) as DTE2;
@@ -802,7 +820,6 @@ namespace SqlBeaver.Commands
                 if (string.IsNullOrWhiteSpace(sql)) { ShowStatus("IA: nada para analisar."); return; }
 
                 // Nível de schema e conexão capturados na UI thread; o escopo é puro do texto+caret.
-                Ai.AiConfig cfg = Ai.AiConfigStore.Load();
                 Ai.AiSchemaScope level = Ai.AiConfigResolver.NormalizeScope(cfg.SchemaScope);
                 string server = null, database = null;
                 Metadata.MetadataRequest request = null;
@@ -823,26 +840,12 @@ namespace SqlBeaver.Commands
                             ? await WaitMetadataAsync(server, database, request, 15000)
                             : null;
 
-                        // Monta o schema TOON (puro): All → completo; Scope → só tabelas do escopo.
-                        string schema = "";
-                        if (md != null)
-                        {
-                            if (level == Ai.AiSchemaScope.All)
-                            {
-                                schema = Ai.AiSchemaToon.EncodeFull(md);
-                            }
-                            else
-                            {
-                                System.Collections.Generic.IReadOnlyList<Analysis.TableRef> scope =
-                                    Analysis.StatementScopeAnalyzer.GetTablesInScope(textForScope, caretForScope);
-                                schema = Ai.AiSchemaToon.EncodeSubset(scope, md);
-                            }
-                        }
+                        string schema = Ai.AiSchemaToon.EncodeForStatement(level, md, textForScope, caretForScope);
 
                         Ai.AiPrompt prompt = build(originalSql, schema);
 
                         ShowStatus("consultando a IA…");
-                        Ai.AiResult result = await CallAiAsync(prompt);
+                        Ai.AiResult result = await CallAiAsync(prompt, cfg, apiKey);
 
                         await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
                         if (result == null || !result.Ok)
@@ -851,7 +854,7 @@ namespace SqlBeaver.Commands
                             return;
                         }
 
-                        string body = (result.Text ?? "").Trim();
+                        string body = SqlComment.EscapeBlockText((result.Text ?? "").Trim());
                         string content =
                             "/*\r\n" + heading + "\r\n\r\n" + body + "\r\n*/\r\n\r\n" + originalSql.Trim() + "\r\n";
                         Navigation.DefinitionService.OpenNewQueryWindow(content);
@@ -876,14 +879,12 @@ namespace SqlBeaver.Commands
         /// <see cref="Ai.AiResult"/>. Carrega config/provider/chave. Nunca lança: timeout/erro
         /// viram AiResult.Fail. Roda fora da UI thread.
         /// </summary>
-        private static async System.Threading.Tasks.Task<Ai.AiResult> CallAiAsync(Ai.AiPrompt prompt)
+        private static async System.Threading.Tasks.Task<Ai.AiResult> CallAiAsync(Ai.AiPrompt prompt, Ai.AiConfig cfg, string apiKey)
         {
             try
             {
-                Ai.AiConfig cfg = Ai.AiConfigStore.Load();
                 Ai.IAiProvider provider = Ai.AiProviders.ById(cfg.Provider);
                 string model = string.IsNullOrWhiteSpace(cfg.Model) ? provider.DefaultModel : cfg.Model;
-                string apiKey = Ai.AiConfigStore.GetApiKey();
                 // Folgado o bastante para modelos "thinking" (ex.: gemini-*-flash), em que o
                 // raciocínio consome parte do orçamento antes da resposta final.
                 int maxTokens = 4096;

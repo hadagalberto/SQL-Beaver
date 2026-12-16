@@ -89,6 +89,7 @@ namespace SqlBeaver.Refactoring
             // Arguments
             var args = new List<ExecArg>();
             SkipWs(text, ref i, end);
+            if (i < end && text[i] == '.') return null; // No metadata for remote databases.
             while (i < end)
             {
                 SkipWs(text, ref i, end);
@@ -100,7 +101,6 @@ namespace SqlBeaver.Refactoring
                 {
                     int save = i;
                     string varName = ReadVariable(text, ref i, end);
-                    int afterName = i;
                     SkipWs(text, ref i, end);
                     if (i < end && text[i] == '=' && (i + 1 >= end || text[i + 1] != '='))
                     {
@@ -115,7 +115,8 @@ namespace SqlBeaver.Refactoring
                     }
                 }
 
-                string value = ReadValue(text, ref i, end);
+                string value = ReadValue(text, ref i, end, out bool hasOutput);
+                if (hasOutput) return null; // Inlining cannot preserve copy-back to the caller.
                 if (string.IsNullOrEmpty(value) && name == null) break;
                 args.Add(new ExecArg(name, value));
 
@@ -129,8 +130,9 @@ namespace SqlBeaver.Refactoring
 
         // ---------------------------------------------------------------
 
-        private static string ReadValue(string text, ref int i, int end)
+        private static string ReadValue(string text, ref int i, int end, out bool hasOutput)
         {
+            hasOutput = false;
             SkipWs(text, ref i, end);
             int start = i;
             int parenDepth = 0;
@@ -147,7 +149,7 @@ namespace SqlBeaver.Refactoring
                 if (c == '(') { parenDepth++; i++; continue; }
                 if (c == ')') { if (parenDepth == 0) break; parenDepth--; i++; continue; }
                 if (parenDepth == 0 && (c == ',' || c == ';')) break;
-                if (parenDepth == 0 && (c == 'O' || c == 'o'))
+                if (parenDepth == 0 && i > start && char.IsWhiteSpace(text[i - 1]) && (c == 'O' || c == 'o'))
                 {
                     // stop on trailing OUTPUT/OUT keyword
                     int save = i;
@@ -156,6 +158,7 @@ namespace SqlBeaver.Refactoring
                         string.Equals(w, "OUT", StringComparison.OrdinalIgnoreCase))
                     {
                         i = save;
+                        hasOutput = true;
                         break;
                     }
                     // not a keyword: i already advanced past the word

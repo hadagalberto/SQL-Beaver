@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  Remove o SQL Beaver do SSMS (qualquer versão/instância/caminho), limpa o cache MEF
+  Remove o SQL Beaver do SSMS 22+, limpa o cache MEF
   e re-mescla a configuração do shell. Feche o SSMS antes. Não depende de hash de
   instância nem de caminho fixo — descobre tudo em tempo de execução.
 
@@ -11,6 +11,11 @@
 param([switch]$PurgeData)
 
 $ErrorActionPreference = "Stop"
+trap {
+    [Console]::Error.WriteLine("[erro] SQL Beaver: $($_.Exception.Message)")
+    exit 1
+}
+if ($args.Count -gt 0) { throw "Argumento desconhecido. Uso: .\uninstall.ps1 [-PurgeData]" }
 
 if (Get-Process -Name "Ssms" -ErrorAction SilentlyContinue) {
     throw "Feche o SSMS antes de desinstalar."
@@ -74,6 +79,7 @@ $dirs = @(
     }
 ) | Select-Object -Unique
 
+$failedDirs = @()
 if (-not $dirs) {
     Write-Host "Nenhuma instalação do SQL Beaver encontrada."
 } else {
@@ -82,7 +88,8 @@ if (-not $dirs) {
             Remove-Item $dir -Recurse -Force
             Write-Host "Removido: $dir"
         } catch {
-            Write-Warning "Sem acesso a $dir (rode elevado se for pasta em Program Files)."
+            $failedDirs += $dir
+            Write-Warning "Não foi possível remover $dir ($($_.Exception.Message))."
         }
     }
 }
@@ -114,10 +121,18 @@ foreach ($id in $ideDirs) {
     if (-not (Test-Path $exe)) { continue }
     try {
         $merge = Start-Process $exe -ArgumentList "/updateconfiguration" -PassThru -WindowStyle Hidden
-        if (-not $merge.WaitForExit(120000)) { $merge.Kill() }
-        Write-Host "Configuração do shell re-mesclada ($id)."
+        if (-not $merge.WaitForExit(120000)) {
+            $merge.Kill()
+            Write-Warning "Merge demorou demais em $id; abra o SSMS uma vez para atualizar o menu."
+        } elseif ($merge.ExitCode -eq 0) {
+            Write-Host "Configuração do shell re-mesclada ($id)."
+        } else {
+            Write-Warning "O SSMS retornou código $($merge.ExitCode) em $id; abra o SSMS uma vez para atualizar o menu."
+        }
     } catch {
         Write-Warning "Não foi possível re-mesclar em $id; abra o SSMS uma vez para o menu sumir."
+    } finally {
+        if ($merge) { $merge.Dispose(); $merge = $null }
     }
 }
 
@@ -125,6 +140,9 @@ foreach ($id in $ideDirs) {
 # 7) Dados do usuário (opcional) — universal, sempre em %LOCALAPPDATA%\SqlBeaver
 # ---------------------------------------------------------------------------
 $dataDir = "$env:LOCALAPPDATA\SqlBeaver"
+if ($failedDirs.Count -gt 0) {
+    throw "A remoção ficou incompleta. Confira as permissões das pastas listadas e execute o script novamente."
+}
 if ($PurgeData) {
     if (Test-Path $dataDir) {
         Remove-Item $dataDir -Recurse -Force
@@ -135,3 +153,4 @@ if ($PurgeData) {
 }
 
 Write-Host "Pronto. Abra o SSMS para confirmar a remoção."
+exit 0

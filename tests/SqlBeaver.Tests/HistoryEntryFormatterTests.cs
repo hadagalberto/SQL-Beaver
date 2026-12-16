@@ -7,6 +7,15 @@ namespace SqlBeaver.Tests
     public class HistoryEntryFormatterTests
     {
         [Fact]
+        public void ConnectionNamesCannotBreakTheHistoryHeaderComment()
+        {
+            // SQL Server block comments nest. Both delimiters in names must be inert.
+            // https://learn.microsoft.com/sql/t-sql/language-elements/slash-star-comment-transact-sql
+            var stamp = new System.DateTime(2026, 12, 6, 13, 14, 15);
+            Assert.Equal("/* ===== 13:14:15  [db* / synthetic].[name/ * label] ===== */\r\nSELECT 1;\r\n\r\n",
+                HistoryEntryFormatter.Format(stamp, "db*/ synthetic", "name/*\rlabel", "SELECT 1;"));
+        }
+        [Fact]
         public void Format_NullSql_ReturnsEmpty()
         {
             string result = HistoryEntryFormatter.Format(DateTime.Now, "srv", "db", null);
