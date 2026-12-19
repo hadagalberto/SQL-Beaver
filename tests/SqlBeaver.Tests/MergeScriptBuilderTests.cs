@@ -54,6 +54,14 @@ namespace SqlBeaver.Tests
         }
 
         [Fact]
+        public void NoPkComment_KeepsAccents()
+        {
+            string script = MergeScriptBuilder.Build(Data2Rows(), "dbo.Pessoas", new string[0]);
+            Assert.Contains("remova a condição que bloqueia o INSERT", script);
+            Assert.DoesNotContain("??", script);
+        }
+
+        [Fact]
         public void NullPkColumns_EmitsPlaceholder()
         {
             string script = MergeScriptBuilder.Build(Data2Rows(), "dbo.Pessoas", null);

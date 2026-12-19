@@ -13,7 +13,7 @@ namespace SqlBeaver.Scripting
     {
         private const int MaxRows = 1000;
         private const string NoPkComment =
-            "-- ATENÇÃO: chave primária não resolvida; ajuste o ON e remova a condi??o que bloqueia o INSERT\r\n";
+            "-- ATENÇÃO: chave primária não resolvida; ajuste o ON e remova a condição que bloqueia o INSERT\r\n";
 
         public static string Build(GridData data, string tableName, IReadOnlyList<string> pkColumns)
         {
