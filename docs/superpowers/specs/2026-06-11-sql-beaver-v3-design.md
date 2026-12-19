@@ -1,8 +1,8 @@
 # SQL Beaver v3 — Ambientes, Sessão, Navegação, Refatoração, Segurança, Interface e Formatação (Design)
 
-> Registro hist?rico do desenho desta vers?o. Consulte o
+> Registro histórico do desenho desta versão. Consulte o
 > [README atual](../../../README.md) para uso e o
-> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+> [guia de contribuição](../../../CONTRIBUTING.md) para build e testes.
 
 **Data:** 2026-06-11
 **Modo:** execução autônoma aprovada pelo usuário ("desenvolva todas seguidas comitando por categoria;

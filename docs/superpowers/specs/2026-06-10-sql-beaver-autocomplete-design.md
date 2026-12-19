@@ -1,8 +1,8 @@
 # SQL Beaver — Autocomplete de Tabelas/Schemas para SSMS (Design v1)
 
-> Registro hist?rico do desenho desta vers?o. Consulte o
+> Registro histórico do desenho desta versão. Consulte o
 > [README atual](../../../README.md) para uso e o
-> [guia de contribui??o](../../../CONTRIBUTING.md) para build e testes.
+> [guia de contribuição](../../../CONTRIBUTING.md) para build e testes.
 
 **Data:** 2026-06-10
 **Status:** Aprovado em brainstorming, aguardando plano de implementação
